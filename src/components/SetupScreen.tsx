@@ -2,11 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DIFFICULTY_LEVELS } from '../data/achievements.ts';
 import { CREW_CANDIDATES } from '../data/crew.ts';
 import { TALENTS } from '../data/talents.ts';
-import {
-  drawTalents,
-  STAT_LABELS,
-  WEEKLY_ACTIONS,
-} from '../engine/simulation.ts';
+import { drawTalents, STAT_LABELS } from '../engine/simulation.ts';
 import { sound } from '../engine/sound.ts';
 import {
   CarProfileGraphic,
@@ -22,6 +18,7 @@ import type {
   Stats,
   Talent,
   TalentTier,
+  WeeklyActionId,
 } from '../types.ts';
 
 interface SetupScreenProps {
@@ -49,6 +46,15 @@ const TIER_LABELS: Record<TalentTier, string> = {
   rare: 'RARE',
   common: 'COMMON',
   cursed: 'CURSED',
+};
+
+const SPECIALTY_LABELS: Record<WeeklyActionId, string> = {
+  aero_rd: '氣動研發',
+  cnc_mfg: 'CNC 加工',
+  track_test: '跑道實測',
+  docs_pit: '檔案展位',
+  sponsor: '贊助公關',
+  rest: '休整恢復',
 };
 
 const TOTAL_POOL = 20;
@@ -459,8 +465,7 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
             {CREW_CANDIDATES.map((member) => {
               const idx = pickedCrewIds.indexOf(member.id);
               const isPicked = idx !== -1;
-              const favName =
-                WEEKLY_ACTIONS.find((a) => a.id === member.favAction)?.name ?? '';
+              const specialtyLabel = SPECIALTY_LABELS[member.favAction];
 
               return (
                 <button
@@ -470,14 +475,14 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
                   onClick={() => toggleCrew(member.id)}
                 >
                   <div className="crew-pick-head" style={{ justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                       <CrewAvatarGraphic
                         member={member}
                         mood={isPicked ? 'great' : 'good'}
                         size={46}
                         showPlumbob={isPicked}
                       />
-                      <div>
+                      <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 900, fontSize: 15 }}>
                           {member.name}{' '}
                           <span style={{ fontWeight: 500, fontSize: 12, color: 'var(--ink-muted)' }}>
@@ -490,11 +495,11 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
                       </div>
                     </div>
                     {isPicked ? (
-                      <span className="selected-order-badge">
+                      <span className="selected-order-badge crew-specialty-tag">
                         <UiIcon name="check" size={11} /> 隊員 #{idx + 1}
                       </span>
                     ) : (
-                      <span className="tag">擅長：{favName.slice(0, 6)}</span>
+                      <span className="tag crew-specialty-tag">擅長：{specialtyLabel}</span>
                     )}
                   </div>
 

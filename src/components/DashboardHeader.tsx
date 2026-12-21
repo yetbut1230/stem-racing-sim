@@ -112,12 +112,7 @@ export function DashboardHeader({
           </div>
 
           <div
-            className="resource-pill"
-            style={
-              isUnderweight
-                ? { background: '#fee2e2', borderColor: '#b91c1c', color: '#7f1d1d' }
-                : undefined
-            }
+            className={`resource-pill ${isUnderweight ? 'resource-alert-pulse' : ''}`}
           >
             <UiIcon name={isUnderweight ? 'warning' : 'scale'} size={15} />
             <span>
@@ -125,9 +120,11 @@ export function DashboardHeader({
             </span>
           </div>
 
-          <div className="resource-cup">
-            <UiIcon name="cup" size={15} />
-            <span style={{ color: isLowStamina ? 'var(--danger)' : undefined }}>
+          <div
+            className={`resource-cup ${isLowStamina ? 'resource-alert-pulse is-warn' : ''}`}
+          >
+            <UiIcon name={isLowStamina ? 'warning' : 'cup'} size={15} />
+            <span>
               體力 {state.stamina} / 100{isLowStamina ? '（過勞減半）' : ''}
             </span>
             {previewStamDelta !== 0 && (
@@ -165,6 +162,27 @@ export function DashboardHeader({
         </div>
       )}
 
+      {(isUnderweight || isLowStamina) && (
+        <div
+          className={`workshop-alert-banner ${isUnderweight ? '' : 'is-warn'}`}
+          role="alert"
+        >
+          <UiIcon name="warning" size={16} />
+          <div className="workshop-alert-text">
+            {isUnderweight && (
+              <span>
+                車重警示：實車 {state.carWeight.toFixed(1)} g 低於 50.0 g 規則下限，檢錄將扣分！請至車庫或加工補強配重。
+              </span>
+            )}
+            {isLowStamina && (
+              <span>
+                體力警示：目前體力僅 {state.stamina} / 100，低於 20 將觸發過勞減半效果！建議安排休整恢復。
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       <div
         className={`cork-pin-ruler ${state.maxWeek > 16 ? 'cols-24' : 'cols-16'}`}
         aria-label="賽季軟木圖釘週次尺"
@@ -194,6 +212,25 @@ export function DashboardHeader({
             </div>
           );
         })}
+      </div>
+
+      <div className="cork-legend" aria-label="週次尺圖例">
+        <span className="cork-legend-item">
+          <span className="cork-legend-chip is-done" />
+          <span>已完成</span>
+        </span>
+        <span className="cork-legend-item">
+          <span className="cork-legend-chip is-current" />
+          <span>本週</span>
+        </span>
+        <span className="cork-legend-item">
+          <span className="cork-legend-dot is-milestone" />
+          <span>關鍵節點</span>
+        </span>
+        <span className="cork-legend-item">
+          <span className="cork-legend-dot is-race" />
+          <span>測速與決賽</span>
+        </span>
       </div>
 
       {showStatsStrip && (

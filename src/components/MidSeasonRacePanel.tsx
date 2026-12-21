@@ -141,45 +141,108 @@ export function MidSeasonRacePanel({ state, onFinish }: MidSeasonRacePanelProps)
         第 8 週跨校聯測日！本場不計入正式扣分，但能提前診斷檢錄隱患並與友校標竿車（本輪目標 <strong className="mono">{rivalTime.toFixed(3)}s</strong>）雙道直面衝刺！
       </p>
 
-      <div className="gantry-box">
-        <div className="lights-row">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <div key={n} className={`light-lamp ${litLights >= n ? 'on' : ''}`} />
-          ))}
-        </div>
-
-        {phase === 'idle' && (
-          <button type="button" className="btn" onClick={beginCountdown}>
-            雙道就位・開始發射對決
-          </button>
-        )}
-        {(phase === 'countdown' || phase === 'go') && (
-          <button
-            type="button"
-            className={`btn ${phase === 'go' ? 'btn-danger' : ''}`}
-            style={{ minWidth: 240, padding: '12px 20px', fontSize: 15 }}
-            onClick={triggerLaunch}
-          >
-            {phase === 'go' ? 'LIGHTS OUT!! 立即發射 (SPACE)' : '紅燈亮起中... 勿偷跑'}
-          </button>
-        )}
-        {(phase === 'running' || phase === 'done') && (
-          <div className="mono" style={{ fontSize: 14, fontWeight: 700 }}>
-            {jumpStart ? '偷跑罰秒 +0.250s · ' : ''}
-            我方 {playerTime.toFixed(3)}s VS 友校 {rivalTime.toFixed(3)}s
+      <div className="lights-gantry">
+        <div className="gantry-box">
+          <div className="gantry-truss" aria-label="起跑五紅燈燈架">
+            <div className="lights-row">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <div key={n} className="light-lamp-bezel">
+                  <div className={`light-lamp ${litLights >= n ? 'on' : ''}`} />
+                </div>
+              ))}
+            </div>
           </div>
-        )}
+          <div
+            className={`gantry-go-bar ${phase === 'go' ? 'is-go' : ''}`}
+            aria-hidden="true"
+          />
+
+          {phase === 'idle' && (
+            <button type="button" className="btn" onClick={beginCountdown}>
+              雙道就位・開始發射對決
+            </button>
+          )}
+          {(phase === 'countdown' || phase === 'go') && (
+            <button
+              type="button"
+              className={`btn ${phase === 'go' ? 'btn-go-action' : 'btn-danger'}`}
+              style={{ minWidth: 240, padding: '12px 20px', fontSize: 15 }}
+              onClick={triggerLaunch}
+            >
+              {phase === 'go' ? '五燈全滅・立即發射 (SPACE)' : '紅燈亮起中・請勿偷跑'}
+            </button>
+          )}
+          {(phase === 'running' || phase === 'done') && (
+            <div className="gantry-readout mono">
+              {jumpStart ? '偷跑罰秒 +0.250s · ' : ''}
+              我方 {playerTime.toFixed(3)}s VS 友校 {rivalTime.toFixed(3)}s
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="track-svg-wrap">
-        <svg viewBox="0 0 800 130" width="100%" height="130" aria-label="雙道模擬測速">
-          <rect x="762" y="14" width="8" height="94" fill="#dc2626" opacity="0.22" />
+        <svg viewBox="0 0 800 138" width="100%" height="138" aria-label="雙道模擬測速">
+          {/* Start gate & checkered finish arch */}
+          <rect x="24" y="10" width="6" height="104" fill="#e0f2fe" opacity="0.28" />
+          <g aria-hidden="true">
+            <rect x="760" y="6" width="20" height="8" rx="2" fill="#2a211b" stroke="#f5c84b" strokeWidth="1.2" />
+            <rect x="760" y="112" width="20" height="6" rx="1.5" fill="#2a211b" />
+            {Array.from({ length: 12 }, (_, row) =>
+              [0, 1].map((col) => {
+                const isDark = (row + col) % 2 === 0;
+                return (
+                  <rect
+                    key={`${row}-${col}`}
+                    x={762 + col * 8}
+                    y={14 + row * 8.1}
+                    width="8"
+                    height="8.2"
+                    fill={isDark ? '#1e293b' : '#fffdf8'}
+                  />
+                );
+              })
+            )}
+          </g>
+
+          {/* 20m meter ticks along bottom rail */}
+          <line x1="30" y1="114" x2="762" y2="114" stroke="rgba(255,253,248,0.45)" strokeWidth="1.2" />
+          {Array.from({ length: 21 }, (_, m) => {
+            const x = 30 + (m / 20) * 732;
+            const isMajor = m % 5 === 0;
+            return (
+              <g key={m}>
+                <line
+                  x1={x}
+                  y1={isMajor ? 108 : 111}
+                  x2={x}
+                  y2={isMajor ? 120 : 117}
+                  stroke={m === 20 ? '#f5c84b' : isMajor ? '#fffdf8' : 'rgba(255,253,248,0.5)'}
+                  strokeWidth={isMajor ? 1.8 : 1}
+                />
+                {isMajor && (
+                  <text
+                    x={x}
+                    y="133"
+                    textAnchor="middle"
+                    fontSize="10.5"
+                    fontWeight="700"
+                    fontFamily="Space Grotesk, sans-serif"
+                    fill={m === 20 ? '#f5c84b' : '#d7ebe4'}
+                  >
+                    {m}m
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
           {/* Lane 1: Player */}
-          <text x="30" y="24" fontSize="11" fontWeight="700" fill="#ffffff">
+          <text x="34" y="23" fontSize="11" fontWeight="700" fill="#ffffff">
             第一跑道：{state.teamName}
           </text>
-          <line x1="30" y1="48" x2="770" y2="48" stroke="#f5c84b" strokeWidth="2.5" />
-          <g transform={`translate(${30 + playerProgress * 665}, 24)`}>
+          <line x1="30" y1="47" x2="762" y2="47" stroke="#f5c84b" strokeWidth="2.5" />
+          <g transform={`translate(${30 + playerProgress * 658}, 23)`}>
             <SprintCarSvg
               bodyColor="#fbf6ec"
               accentColor="#e05328"
@@ -188,11 +251,11 @@ export function MidSeasonRacePanel({ state, onFinish }: MidSeasonRacePanelProps)
           </g>
 
           {/* Lane 2: Rival */}
-          <text x="30" y="78" fontSize="11" fontWeight="700" fill="#d7ebe4">
+          <text x="34" y="75" fontSize="11" fontWeight="700" fill="#d7ebe4">
             第二跑道：友校標竿測試車
           </text>
-          <line x1="30" y1="102" x2="770" y2="102" stroke="#d7ebe4" strokeWidth="2" />
-          <g transform={`translate(${30 + rivalProgress * 665}, 78)`}>
+          <line x1="30" y1="99" x2="762" y2="99" stroke="#d7ebe4" strokeWidth="2" />
+          <g transform={`translate(${30 + rivalProgress * 658}, 75)`}>
             <SprintCarSvg
               bodyColor="#94a3b8"
               accentColor="#475569"

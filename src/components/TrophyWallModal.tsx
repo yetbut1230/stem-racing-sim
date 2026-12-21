@@ -12,6 +12,10 @@ type Tab = 'achievements' | 'endings' | 'records';
 
 export function TrophyWallModal({ meta, onClose }: TrophyWallModalProps) {
   const [tab, setTab] = useState<Tab>('achievements');
+  const collectedCount = meta.unlockedAchievements.length;
+  const totalStickers = ACHIEVEMENTS.length;
+  const progressPct =
+    totalStickers > 0 ? Math.min(100, (collectedCount / totalStickers) * 100) : 0;
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="榮譽圖鑑與紀錄">
@@ -54,26 +58,51 @@ export function TrophyWallModal({ meta, onClose }: TrophyWallModalProps) {
         </div>
 
         {tab === 'achievements' && (
-          <div key="achievements" className="sticker-grid stage-tab-view">
-            {ACHIEVEMENTS.map((ach) => {
-              const unlocked = meta.unlockedAchievements.includes(ach.id);
-              return (
+          <div key="achievements" className="stage-tab-view">
+            <div className="trophy-progress-wrap">
+              <div className="trophy-progress-head">
+                <span className="tabular">
+                  已收集 {collectedCount} / {totalStickers} 枚貼紙
+                </span>
+                <span className="tabular" style={{ color: 'var(--mat-green)' }}>
+                  {Math.round(progressPct)}%
+                </span>
+              </div>
+              <div
+                className="trophy-progress-track"
+                role="progressbar"
+                aria-valuenow={collectedCount}
+                aria-valuemin={0}
+                aria-valuemax={totalStickers}
+                aria-label="成就貼紙收集進度"
+              >
                 <div
-                  key={ach.id}
-                  className={`sticker-card ${unlocked ? `unlocked tier-${ach.tier}` : 'locked'}`}
-                >
-                  <StickerBadgeGraphic iconKey={ach.iconKey} unlocked={unlocked} />
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 13 }}>
-                      {ach.name}
-                    </div>
-                    <div style={{ fontSize: 12, color: '#475569' }}>
-                      {ach.description}
+                  className="trophy-progress-fill"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            </div>
+            <div className="sticker-grid">
+              {ACHIEVEMENTS.map((ach) => {
+                const unlocked = meta.unlockedAchievements.includes(ach.id);
+                return (
+                  <div
+                    key={ach.id}
+                    className={`sticker-card ${unlocked ? `unlocked tier-${ach.tier}` : 'locked'}`}
+                  >
+                    <StickerBadgeGraphic iconKey={ach.iconKey} unlocked={unlocked} />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>
+                        {ach.name}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#475569' }}>
+                        {ach.description}
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         )}
 

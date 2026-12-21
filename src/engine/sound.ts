@@ -1,6 +1,7 @@
 export type SoundKind =
   | 'click'
   | 'flip'
+  | 'returnCard'
   | 'equip'
   | 'tick'
   | 'success'
@@ -95,6 +96,10 @@ class SoundEngine {
       case 'flip':
         this.tone(420, 0.06, 'sine', 0.06);
         this.tone(660, 0.07, 'sine', 0.05, 0.04);
+        break;
+      case 'returnCard':
+        this.tone(360, 0.055, 'triangle', 0.05);
+        this.tone(250, 0.065, 'sine', 0.04, 0.032);
         break;
       case 'equip':
         this.tone(330, 0.08, 'square', 0.05);

@@ -21,7 +21,13 @@ import {
   UiIcon,
 } from './Graphics.tsx';
 import { GaragePanel } from './GaragePanel.tsx';
-import type { GameState, StatKey, WeeklyActionId } from '../types.ts';
+import type {
+  GameState,
+  PartSlot,
+  StatKey,
+  Stats,
+  WeeklyActionId,
+} from '../types.ts';
 
 interface WeeklyPhaseProps {
   state: GameState;
@@ -74,6 +80,31 @@ const ACTION_ACCENTS: Record<WeeklyActionId, string> = {
 
 const FAN_ANGLES = [-3.5, -1.8, -0.6, 0.6, 1.8, 3.5];
 const FAN_OFFSETS = [7, 2, 0, 0, 2, 7];
+
+const PART_SLOT_SPECIALISTS: Record<PartSlot, string[]> = {
+  wing: ['leo', 'him', 'zoe'],
+  sidepod: ['leo', 'ho', 'tung'],
+  wheels: ['jay', 'ho', 'marcus'],
+  coating: ['him', 'sze', 'jay', 'chloe'],
+};
+
+const ACTION_PREVIEW_DELTAS: Record<
+  WeeklyActionId,
+  Partial<Record<StatKey, string>>
+> = {
+  aero_rd: { aero: '+7' },
+  cnc_mfg: { mfg: '+7', compliance: '+3' },
+  track_test: { compliance: '+6', mfg: '+3', aero: '+2' },
+  docs_pit: { portfolio: '+7', presentation: '+6' },
+  sponsor: { presentation: '+2' },
+  rest: { compliance: '+1' },
+};
+
+interface GaugeFloatDelta {
+  key: number;
+  label: string;
+  positive: boolean;
+}
 
 function getLogClass(tag: string): string {
   if (tag.includes('MILESTONE')) return 'log-milestone';
@@ -187,14 +218,86 @@ export function WeeklyPhase({
   upgradeFlashKey = 0,
 }: WeeklyPhaseProps) {
   const [matTab, setMatTab] = useState<MatTab>('bench');
+  const [activeCrewIdx, setActiveCrewIdx] = useState(0);
+  const [lastEquippedPartId, setLastEquippedPartId] = useState<string | null>(null);
+  const [gaugeDeltas, setGaugeDeltas] = useState<Partial<Record<StatKey, GaugeFloatDelta>>>({});
+  const [weightDeltaFloat, setWeightDeltaFloat] = useState<GaugeFloatDelta | null>(null);
   const [ghosts, setGhosts] = useState<FlyingGhost[]>([]);
   const [landedSlot, setLandedSlot] = useState<{ idx: number; key: number } | null>(null);
   const [caughtCard, setCaughtCard] = useState<{ id: WeeklyActionId; key: number } | null>(null);
 
   const cardRefs = useRef<Partial<Record<WeeklyActionId, HTMLButtonElement | null>>>({});
   const slotRefs = useRef<(HTMLDivElement | null)[]>([null, null]);
+  const prevStatsRef = useRef<Stats>(state.stats);
+  const prevWeightRef = useRef<number>(state.carWeight);
+  const deltaSeqRef = useRef(0);
   const ghostSeqRef = useRef(0);
   const timersRef = useRef<number[]>([]);
+
+  const pushGaugeDeltas = (entries: Partial<Record<StatKey, { label: string; positive: boolean }>>) => {
+    const keys = Object.keys(entries) as StatKey[];
+    if (keys.length === 0) return;
+    const seq = ++deltaSeqRef.current;
+    setGaugeDeltas((prev) => {
+      const next = { ...prev };
+      for (const k of keys) {
+        const entry = entries[k];
+        if (entry) next[k] = { key: seq, ...entry };
+      }
+      return next;
+    });
+    const t = window.setTimeout(() => {
+      setGaugeDeltas((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const k of keys) {
+          if (next[k]?.key === seq) {
+            delete next[k];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 1250);
+    timersRef.current.push(t);
+  };
+
+  useEffect(() => {
+    const prevStats = prevStatsRef.current;
+    const changes: Partial<Record<StatKey, { label: string; positive: boolean }>> = {};
+    for (const k of STAT_KEYS) {
+      const diff = state.stats[k] - prevStats[k];
+      if (diff !== 0) {
+        changes[k] = {
+          label: diff > 0 ? `+${diff}` : `${diff}`,
+          positive: diff > 0,
+        };
+      }
+    }
+    prevStatsRef.current = state.stats;
+    if (Object.keys(changes).length > 0) {
+      pushGaugeDeltas(changes);
+    }
+
+    const wDiff = Math.round((state.carWeight - prevWeightRef.current) * 10) / 10;
+    prevWeightRef.current = state.carWeight;
+    if (wDiff !== 0) {
+      const seq = ++deltaSeqRef.current;
+      setWeightDeltaFloat({
+        key: seq,
+        label: `${wDiff > 0 ? '+' : ''}${wDiff.toFixed(1)}g`,
+        positive: state.carWeight >= 50.0,
+      });
+      const t = window.setTimeout(() => {
+        setWeightDeltaFloat((cur) => (cur?.key === seq ? null : cur));
+      }, 1350);
+      timersRef.current.push(t);
+    }
+  }, [state.stats, state.carWeight]);
+
+  useEffect(() => {
+    setLastEquippedPartId(null);
+  }, [state.week]);
 
   useEffect(() => {
     return () => {
@@ -202,6 +305,21 @@ export function WeeklyPhase({
       timersRef.current = [];
     };
   }, []);
+
+  const handleEquipPartAndFocus = (partId: string) => {
+    const part = CAR_PARTS.find((p) => p.id === partId);
+    setLastEquippedPartId(partId);
+    if (part && state.crew.length > 0) {
+      const prefs = PART_SLOT_SPECIALISTS[part.slot];
+      const matchIdx = prefs
+        .map((id) => state.crew.findIndex((c) => c.id === id))
+        .find((idx) => idx >= 0);
+      if (matchIdx !== undefined && matchIdx >= 0) {
+        setActiveCrewIdx(matchIdx);
+      }
+    }
+    onEquipPart(partId);
+  };
 
   const spawnGhost = (
     actionId: WeeklyActionId,
@@ -254,6 +372,13 @@ export function WeeklyPhase({
       slotRefs.current[targetSlotIdx] ?? null,
       false
     );
+    const preview = ACTION_PREVIEW_DELTAS[actId];
+    const previewEntries: Partial<Record<StatKey, { label: string; positive: boolean }>> = {};
+    for (const [k, label] of Object.entries(preview) as [StatKey, string][]) {
+      previewEntries[k] = { label: `${label} 預估`, positive: true };
+    }
+    setLastEquippedPartId(null);
+    pushGaugeDeltas(previewEntries);
     onToggleAction(actId);
 
     const t = window.setTimeout(() => {
@@ -267,7 +392,7 @@ export function WeeklyPhase({
 
   const handleReturnSlot = (slotIdx: number) => {
     const actId = selectedActions[slotIdx];
-    sound.play('click');
+    sound.play('returnCard');
     if (actId) {
       spawnGhost(
         actId,
@@ -374,9 +499,25 @@ export function WeeklyPhase({
                     key={`bench-${upgradeFlashKey}`}
                     className={`mat-car-bench ${upgradeFlashKey > 0 ? 'stage-upgrade-flash' : ''}`}
                   >
-                    <div className="sticky-spec-note tabular">
+                    <div className="sticky-spec-note tabular" style={{ position: 'relative' }}>
                       <span>{state.carVersion} 現役車體</span>
-                      <span>實車 {state.carWeight.toFixed(1)} g</span>
+                      <span>
+                        實車 {state.carWeight.toFixed(1)} g
+                        {weightDeltaFloat && (
+                          <span
+                            key={weightDeltaFloat.key}
+                            className="gauge-delta-float"
+                            style={{
+                              color: weightDeltaFloat.positive
+                                ? 'var(--ok)'
+                                : 'var(--danger)',
+                              marginLeft: 4,
+                            }}
+                          >
+                            {weightDeltaFloat.label}
+                          </span>
+                        )}
+                      </span>
                       <span>
                         預估{' '}
                         <AnimatedNumber
@@ -404,38 +545,58 @@ export function WeeklyPhase({
                         五維均值 {avgStat}
                       </span>
                     </div>
-                    {STAT_KEYS.map((key) => (
-                      <div key={key} className="gauge-row">
-                        <span className="metric-label-icon">
-                          <StatIcon stat={key} size={13} />
-                          <span>{STAT_LABELS[key]}</span>
-                        </span>
-                        <div className="gauge-track">
-                          <div
-                            className="gauge-fill"
-                            style={{
-                              width: `${Math.min(100, state.stats[key])}%`,
-                              background: STAT_BAR_COLORS[key],
-                            }}
-                          />
+                    {STAT_KEYS.map((key) => {
+                      const delta = gaugeDeltas[key];
+                      return (
+                        <div key={key} className="gauge-row" style={{ position: 'relative' }}>
+                          <span className="metric-label-icon">
+                            <StatIcon stat={key} size={13} />
+                            <span>{STAT_LABELS[key]}</span>
+                          </span>
+                          <div className="gauge-track">
+                            <div
+                              className="gauge-fill"
+                              style={{
+                                width: `${Math.min(100, state.stats[key])}%`,
+                                background: STAT_BAR_COLORS[key],
+                              }}
+                            />
+                          </div>
+                          <span className="tabular" style={{ textAlign: 'right', position: 'relative' }}>
+                            {state.stats[key]}
+                            {delta && (
+                              <span
+                                key={delta.key}
+                                className="gauge-delta-float"
+                                style={{
+                                  color: delta.positive ? 'var(--ok)' : 'var(--danger)',
+                                }}
+                              >
+                                {delta.label}
+                              </span>
+                            )}
+                          </span>
                         </div>
-                        <span className="tabular" style={{ textAlign: 'right' }}>
-                          {state.stats[key]}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                     <div style={{ display: 'flex', justifyContent: 'center', marginTop: 2 }}>
                       <RadarChartGraphic stats={state.stats} size={114} />
                     </div>
                   </div>
                 </div>
 
-                <CrewStudioStrip state={state} />
+                <CrewStudioStrip
+                  state={state}
+                  selectedActions={selectedActions}
+                  lastEquippedPartId={lastEquippedPartId}
+                  activeIdx={activeCrewIdx}
+                  onSelectIdx={setActiveCrewIdx}
+                />
               </>
             )}
 
             {matTab === 'garage' && (
-              <GaragePanel state={state} onEquipPart={onEquipPart} />
+              <GaragePanel state={state} onEquipPart={handleEquipPartAndFocus} />
             )}
 
             {matTab === 'log' && (
@@ -526,7 +687,7 @@ export function WeeklyPhase({
                       </button>
                     </>
                   ) : (
-                    <div style={{ fontSize: 12.5, fontWeight: 700 }}>
+                    <div className="slot-deboss-mark">
                       放學時段 {slotIdx === 0 ? 'I' : 'II'}（從下方打出 1 張行動手牌）
                     </div>
                   )}
@@ -540,7 +701,7 @@ export function WeeklyPhase({
                 className="btn-craft"
                 disabled={selectedActions.length === 0}
                 onClick={() => {
-                  sound.play('click');
+                  sound.play('returnCard');
                   onClearActions();
                 }}
               >

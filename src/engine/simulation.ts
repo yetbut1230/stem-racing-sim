@@ -256,6 +256,451 @@ export function getCrewBubbleText(
   return member.quotes.normal;
 }
 
+export interface CrewInteractiveDialogue {
+  mainText: string;
+  contextTag?: string;
+  partnerReply?: {
+    partnerName: string;
+    partnerRole: string;
+    text: string;
+  };
+}
+
+interface CrewPairBanter {
+  members: [string, string];
+  idle: Record<string, string>;
+  part: Record<PartSlot, Record<string, string>>;
+  action: Partial<Record<WeeklyActionId, Record<string, string>>>;
+}
+
+// Note: src/data/crew.ts defines 曉彤 with id 'tung'.
+const CREW_PAIR_BANTERS: CrewPairBanter[] = [
+  {
+    members: ['leo', 'ho'],
+    idle: {
+      leo: '你曲面收乾淨一點，我 CNC 球頭刀就好走多了。',
+      ho: '放心，這版 52mm CO2 氣瓶室過渡已經避開銳角死角了！',
+    },
+    part: {
+      wing: {
+        leo: '這組前翼弧度沒問題，記得留夠 CNC 夾持定位點。',
+        ho: 'CFD 邊界層對上了，加工完我用卡尺覆核前緣對稱度。',
+      },
+      sidepod: {
+        leo: '側箱 G2 曲面夠順，我翻面裝夾時把零點再校一次。',
+        ho: '把後輪凹槽薄壁收掉了，這刀絕不會再崩邊。',
+      },
+      wheels: {
+        leo: '輪轂同心度我幫你卡死在 0.05mm 內。',
+        ho: '輪內側流道我順手在 CAD 檢查過干涉了！',
+      },
+      coating: {
+        leo: '光油打磨完表面夠滑，別把前緣稜線磨圓就行。',
+        ho: '放心，只上薄層封釉，等乾透再重新量一次配重。',
+      },
+    },
+    action: {
+      aero_rd: {
+        leo: '你先跑 CFD，我順便把 CNC 刀路粗排起來。',
+        ho: '好，DFM 最小半徑我同步在 CAD 確認過了。',
+      },
+      cnc_mfg: {
+        leo: '注意 CO2 氣瓶室壁厚別削太薄，我晚點來看成品。',
+        ho: '剛才確認過泡沫塊基準面，這次不會再偏移了。',
+      },
+      track_test: {
+        leo: '跑完把尾速截圖丟我，我對比 Ansys 數據。',
+        ho: '我把備用配重片也帶去，免得現場差零點幾克。',
+      },
+    },
+  },
+  {
+    members: ['chloe', 'zoe'],
+    idle: {
+      chloe: '這頁 Portfolio 留白超高級，贊助商一定會點頭！',
+      zoe: '幫我再催一次企業高解析 Logo，晚點一起排進版面。',
+    },
+    part: {
+      wing: {
+        chloe: '前翼升級前後對比圖我馬上補進第五頁！',
+        zoe: '贊助商簡報也換這張新渲染，整體更有賽車感。',
+      },
+      sidepod: {
+        chloe: '側箱曲面圖配合斑馬紋分析，放 Portfolio 最有說服力。',
+        zoe: '記得留出白邊給贊助商隊徽，別被折痕擋到。',
+      },
+      wheels: {
+        chloe: 'FEA 減重百分比做成對比圖，評審一眼就看懂。',
+        zoe: '這種數據亮點最適合放進企業洽談的封面頁了。',
+      },
+      coating: {
+        chloe: '新塗裝拍完棚拍記得存原檔，展位背板要換圖！',
+        zoe: '好，燈光打乾淨一點，隊色才不會跑偏。',
+      },
+    },
+    action: {
+      docs_pit: {
+        chloe: '你先修排版，我去核對所有贊助條款與感謝名單。',
+        zoe: '沒問題，#16324F 配純白網格已經全部對齊了。',
+      },
+      sponsor: {
+        chloe: '我把 Portfolio 精華頁抽成三頁 PDF，寄信更俐落。',
+        zoe: '太好了，這版提案信的說服力直接拉滿！',
+      },
+    },
+  },
+  {
+    members: ['him', 'marcus'],
+    idle: {
+      him: '下輪試射前再量一次導線環高度，我幫你盯著計時器。',
+      marcus: '好，我已經把五紅燈起跑節奏壓進 0.14s 了！',
+    },
+    part: {
+      wing: {
+        him: '這組前翼重心微移了，第一發先保守測穩定度。',
+        marcus: '裝上前我已經量完翼展與總長，完全沒超規。',
+      },
+      sidepod: {
+        him: '後段空氣更貼合，感覺 15m 後車身會更穩。',
+        marcus: '氣瓶室插槽我再核一次，確保插拔順暢不刮漆。',
+      },
+      wheels: {
+        him: '新輪組轉動阻力小超多，起步衝刺一定有差！',
+        marcus: '記得確認輪胎離地間隙跟軸心垂直度再下場。',
+      },
+      coating: {
+        him: '配重鎖死 50g 以上，我放開起跑鍵完全不擔心了。',
+        marcus: '上電子磅秤覆核過，現在數字比剛才安全多了。',
+      },
+    },
+    action: {
+      track_test: {
+        him: '我負責按發射器，你幫我把每發秒數跟偏移寫下來。',
+        marcus: '放心，合規尺寸跟 CO2 氣瓶批號我也會一併登記。',
+      },
+      aero_rd: {
+        him: '改完 CAD 記得順便匯出給我看最小壁厚。',
+        marcus: '跑道實測遇到飄車問題，剛好也能從流場找答案。',
+      },
+    },
+  },
+  {
+    members: ['jay', 'sze'],
+    idle: {
+      jay: '這批 SLA 樹脂單價我壓下來了，預算還撐得住吧？',
+      sze: '壓得漂亮，不過備料表記得填上酒精跟砂紙耗損！',
+    },
+    part: {
+      wing: {
+        jay: '前翼剛裝上，這筆支出我已經核進本週 BOM 表。',
+        sze: '收到，等下順便確認這版翼尖不需要重買樹脂。',
+      },
+      sidepod: {
+        jay: '側箱成本雖然高，但省下返工泡沫塊反而划算。',
+        sze: '下次打印支撐件我可以再排緊密一點省材料。',
+      },
+      wheels: {
+        jay: '新輪組的軸承報價我對過三家了，這次沒買貴！',
+        sze: '那我就放心開 UV 固化機啦，絕不浪費一滴樹脂。',
+      },
+      coating: {
+        jay: '配重鎢塊單價不低，好險只買比賽車需要的分量。',
+        sze: '有道理，剩下水砂打磨用現成耗材就能收尾。',
+      },
+    },
+    action: {
+      cnc_mfg: {
+        jay: '記得領料先簽單，這週 CNC 耗材預算扣得蠻緊的。',
+        sze: '收到！我把備用輪轂跟夾具一起排批做更省。',
+      },
+      sponsor: {
+        jay: '贊助多談一點，我下批 SLA 精密軸承就更有空間了。',
+        sze: '對，這週先補現金流，後面升頂規件才不會卡住。',
+      },
+    },
+  },
+  {
+    members: ['ron', 'tung'],
+    idle: {
+      ron: '你先把今晚 DDL 拆一半，剩下的喝完茶再拼啦！',
+      tung: '茶喝兩口就好，我先把兩版圖紙標註對完再說。',
+    },
+    part: {
+      wing: {
+        ron: '新翼這麼帥，我去幫你跟全隊拍張合照留紀錄。',
+        tung: '快點拍，拍完我馬上更新 CAD 零件編號跟 BOM。',
+      },
+      sidepod: {
+        ron: '今晚終於不用通宵磨這對舊側箱了對吧？',
+        tung: '還要修最後一次收邊，但比上一版省兩小時！',
+      },
+      wheels: {
+        ron: '換完輪組心情都變好，大家終於可以準時收工！',
+        tung: '我順手把 FEA 截圖補進檔案，免得明早趕工。',
+      },
+      coating: {
+        ron: '亮面塗裝反光超好看，開放日小朋友一定會圍過來看。',
+        tung: '記得晾乾再碰，我可不想凌晨三點重補漆！',
+      },
+    },
+    action: {
+      rest: {
+        ron: '難得你也肯點休整，我這就去訂熱飲跟小點心！',
+        tung: '好啦好啦，清完功課明天衝刺效率確實更高。',
+      },
+      docs_pit: {
+        ron: '檔案趕不完叫我，我負責幫大家維持士氣兼校對！',
+        tung: '幫我抓錯字跟漏標的單位，這比咖啡還提神。',
+      },
+    },
+  },
+];
+
+const PART_REACTIONS: Record<
+  string,
+  { tag: string; defaultText: string; byMember: Record<string, string> }
+> = {
+  wing_t1: {
+    tag: '裝配 WG-101',
+    defaultText: '換回平直雙片前翼，基準穩定，很適合拿來做檢錄對照。',
+    byMember: {
+      leo: '回退到 WG-101 當 CFD 基準也不錯，對比才知道新翼差多少。',
+      him: '平直端板過測規最穩，尺寸餘量非常寬裕。',
+    },
+  },
+  wing_t2: {
+    tag: '升級 WG-204',
+    defaultText: '弧形掃掠前翼裝好了，前輪亂流應該會明顯被導離側箱！',
+    byMember: {
+      leo: 'Formula E 弧形輪艙整流罩到位！CFD 上中央氣流通道乾淨多了。',
+      marcus: '新前翼外擴整流罩超帥，下場試射看直道尾速能快多少！',
+      zoe: 'Gen 02 掃掠前翼線條俐落，放到 Portfolio 第五頁剛剛好。',
+    },
+  },
+  wing_t3: {
+    tag: '頂規 WG-309',
+    defaultText: 'V.3 碳纖一體化鼻翼總成上車，整個車頭空氣動力檔次拉滿！',
+    byMember: {
+      leo: '文氏通道底切配一體化前緣，這版寄生阻力終於壓到理想值！',
+      ho: '這組公差卡得很緊，安裝定位銷全都有精準咬合。',
+      sze: '雖然花掉一大筆預算，但這筆氣動投資報酬率非常值。',
+    },
+  },
+  sidepod_t1: {
+    tag: '裝配 SP-101',
+    defaultText: '基礎直切側箱剛性夠，先拿來確認 CNC 夾具與基本裝配。',
+    byMember: {
+      ho: '直切側箱最好加工，拿來校正 MCR 100 原點最省心。',
+      leo: '尾部回流會偏大，建議盡快往淚滴曲面推進。',
+    },
+  },
+  sidepod_t2: {
+    tag: '升級 SP-206',
+    defaultText: 'G2 淚滴長側箱接得很順，後輪前的低壓渦流終於收斂了。',
+    byMember: {
+      leo: '52mm CO2 氣瓶室配合 G2 連續曲線，尾流比 V.1 窄了一大截！',
+      ho: '這次避開了舊版薄壁，球頭刀跑完光潔度非常漂亮。',
+      zoe: '斑馬紋跟曲率梳分析圖都能直接收進 Portfolio 了！',
+    },
+  },
+  sidepod_t3: {
+    tag: '頂規 SP-312',
+    defaultText: 'G3 連續超薄空力導流體到位，整車側面線條零折痕！',
+    byMember: {
+      leo: 'Zebra 紋完全沒有斷裂，這是能打進世界賽級別的車殼！',
+      him: '減重了 1.5g，記得同步盯緊 50.0g 下限別踩線。',
+      tung: '這版 CAD 曲面修到凌晨值得了，成品簡直像藝術品。',
+    },
+  },
+  wheels_t1: {
+    tag: '裝配 WH-101',
+    defaultText: '裝回標準六輻 ABS 輪組，耐用好修，適合入門練習。',
+    byMember: {
+      jay: '1.0mm 輪緣偏重且慣量高，正式賽還是換輕量輪組比較吃香。',
+    },
+  },
+  wheels_t2: {
+    tag: '升級 WH-205',
+    defaultText: 'SLA 雙柱五輻輕量輪組上車，起步加速感應該會輕快不少！',
+    byMember: {
+      jay: 'FEA 安全係數穩過 2，轉動慣量降了 28%，這波減重超有感！',
+      marcus: '起跑五燈滅那瞬間，輪子變輕反應真的會快半拍。',
+      ho: '安裝孔同心度校得不錯，手撥空轉完全沒有偏擺。',
+    },
+  },
+  wheels_t3: {
+    tag: '頂規 WH-310',
+    defaultText: '混合陶瓷軸承超低阻輪組到位，輕推一下就轉個不停！',
+    byMember: {
+      jay: '無油陶瓷滾珠配鏡面輪緣，連 15m 後的末段極速都能再推高！',
+      sze: 'WH-310 是預算重頭戲，但對秒數貢獻確實最直接。',
+      marcus: '這套輪子配好我的發射反應，破秒感覺越來越近了！',
+    },
+  },
+  coating_t1: {
+    tag: '裝配 CT-101',
+    defaultText: '基礎底漆能遮住泡沫氣孔，但表面摩擦還有不少優化空間。',
+    byMember: {
+      ho: '先用底漆找細小沙眼，後面再逐步換成細水砂拋光。',
+    },
+  },
+  coating_t2: {
+    tag: '升級 CT-204',
+    defaultText: '2000 號水砂鏡面封釉完成，車殼摸起來滑得像玻璃一樣！',
+    byMember: {
+      jay: '三層光油濕磨到反光，表面粗糙度與風阻都降下來了。',
+      chloe: '這光澤放上展位打燈超吸睛，贊助商一定喜歡！',
+      zoe: '拍完棚拍我馬上更新渲染圖和 Portfolio 封面。',
+    },
+  },
+  coating_t3: {
+    tag: '頂規 CT-308',
+    defaultText: '精密鎢塊配重鎖住重心與底漆奈米膜，檢錄過磅穩如泰山！',
+    byMember: {
+      him: '50.3g 黃金安全線鎖死！這下就算換氣瓶也不用怕過輕違規。',
+      sze: '這筆配重投資幫我們省下臨場急買鉛片跟扣分的風險。',
+      marcus: '重心穩了，跑道後段完全不飄，尾速表現一定更扎實！',
+    },
+  },
+};
+
+const ACTION_CONTEXT_TAGS: Record<WeeklyActionId, string> = {
+  aero_rd: '排入氣動研發',
+  cnc_mfg: '排入 CNC 加工',
+  track_test: '排入跑道實測',
+  docs_pit: '排入檔案展位',
+  sponsor: '排入贊助公關',
+  rest: '排入團隊休整',
+};
+
+const ACTION_REACTIONS: Record<
+  WeeklyActionId,
+  { specialist: string; general: string; doubled: string }
+> = {
+  aero_rd: {
+    specialist: 'CAD 與 CFD 網格都開好了，這週把前翼和側箱尾流壓得更乾淨！',
+    general: '氣動組準備開工，我協助核對尺寸餘量與版本紀錄。',
+    doubled: '連排兩輪氣動研發！小心車殼減重太猛跌破 50.0g 紅線。',
+  },
+  cnc_mfg: {
+    specialist: '6.35mm 球頭刀與 SLA 打印機已待命，這週照 DFM 流程穩穩出件！',
+    general: '加工機台啟動，記得確認吸塵、夾具零點與安全護目鏡。',
+    doubled: '雙輪 CNC 加工！耗材與體力吃得兇，但成品精度會衝一大截。',
+  },
+  track_test: {
+    specialist: '20m 跑道與 CO2 氣瓶備妥，順便把電子秤歸零鎖定車重！',
+    general: '實測時段確認，把每發秒數、起跑反應與配重前後差異都記下。',
+    doubled: '連做兩輪實測！這週氣瓶消耗多，但合規與重心最容易拉滿。',
+  },
+  docs_pit: {
+    specialist: 'D&E Portfolio 和展位板面已展開，把本週數據和截圖整理成閉環！',
+    general: '我幫大家整理工坊筆記與工程圖標註，避免交件前漏項。',
+    doubled: '雙輪衝刺檔案與展位！這週 Portfolio 跟簡報進度會起飛。',
+  },
+  sponsor: {
+    specialist: '贊助提案 PDF 跟聯絡名單都排好了，這週把現金流拉回來！',
+    general: '支持拉贊助！預算穩了後面升級 T3 零件卡才不會綁手綁腳。',
+    doubled: '連排兩輪贊助公關！經費一次補滿，記得留意別把簡報講到沙啞。',
+  },
+  rest: {
+    specialist: '終於有休整時間啦！補覺兼清功課，下週全隊效率才會拉回來。',
+    general: '適度休整很划算，免得體力見底拖垮下週加工和檢錄品質。',
+    doubled: '連排兩輪大休整！這下連熬夜欠的功課也能徹底清零了。',
+  },
+};
+
+function findPartnerReply(
+  state: GameState,
+  member: CrewMember,
+  mode: 'part' | 'action' | 'idle',
+  partSlot?: PartSlot,
+  actionId?: WeeklyActionId
+): CrewInteractiveDialogue['partnerReply'] {
+  for (const pair of CREW_PAIR_BANTERS) {
+    const [a, b] = pair.members;
+    if (member.id !== a && member.id !== b) continue;
+    const partnerId = member.id === a ? b : a;
+    const partner = state.crew.find((c) => c.id === partnerId);
+    if (!partner) continue;
+
+    let text: string | undefined;
+    if (mode === 'part' && partSlot) {
+      text = pair.part[partSlot][partner.id];
+    } else if (mode === 'action' && actionId) {
+      text = pair.action[actionId]?.[partner.id];
+    }
+    if (!text) {
+      text = pair.idle[partner.id];
+    }
+    if (text) {
+      return {
+        partnerName: partner.name,
+        partnerRole: partner.roleTitle,
+        text,
+      };
+    }
+  }
+  return undefined;
+}
+
+export function getCrewInteractiveDialogue(
+  state: GameState,
+  member: CrewMember,
+  selectedActions?: WeeklyActionId[],
+  lastEquippedPartId?: string | null
+): CrewInteractiveDialogue {
+  if (lastEquippedPartId) {
+    const part = getPartById(lastEquippedPartId);
+    if (part) {
+      const reaction = PART_REACTIONS[part.id];
+      const mainText =
+        reaction?.byMember[member.id] ??
+        reaction?.defaultText ??
+        `剛換上 ${part.name}（${part.specCode}），記得覆核重量與配合公差。`;
+      return {
+        mainText,
+        contextTag: reaction?.tag ?? `裝配 ${part.specCode}`,
+        partnerReply: findPartnerReply(state, member, 'part', part.slot),
+      };
+    }
+  }
+
+  if (selectedActions && selectedActions.length > 0) {
+    const latest = selectedActions[selectedActions.length - 1];
+    const isDoubled =
+      selectedActions.length >= 2 &&
+      selectedActions.filter((a) => a === latest).length >= 2;
+    const react = ACTION_REACTIONS[latest];
+    const mainText = isDoubled
+      ? react.doubled
+      : member.favAction === latest
+        ? react.specialist
+        : react.general;
+    const contextTag = isDoubled
+      ? `雙輪${ACTION_CONTEXT_TAGS[latest].slice(2)}`
+      : member.favAction === latest
+        ? `專長 · ${ACTION_CONTEXT_TAGS[latest].slice(2)}`
+        : ACTION_CONTEXT_TAGS[latest];
+    return {
+      mainText,
+      contextTag,
+      partnerReply: findPartnerReply(state, member, 'action', undefined, latest),
+    };
+  }
+
+  let idleTag: string | undefined;
+  if (state.carWeight < 50.0) idleTag = '低於 50.0g';
+  else if (state.stamina < 28) idleTag = '體力偏低';
+  else if (state.budget < 600) idleTag = '經費吃緊';
+  else if (state.week >= 12) idleTag = '衝刺階段';
+
+  return {
+    mainText: getCrewBubbleText(state, member),
+    contextTag: idleTag,
+    partnerReply: findPartnerReply(state, member, 'idle'),
+  };
+}
+
 export const DEFAULT_EQUIPPED_PARTS: EquippedParts = {
   wing: 'wing_t1',
   sidepod: 'sidepod_t1',

@@ -142,6 +142,8 @@ input {
   box-shadow: 0 6px 0 #d5c4ad;
   padding: 18px;
   margin-bottom: 16px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .panel-muted {
@@ -465,6 +467,123 @@ input {
   background: #dc2626;
 }
 
+.cork-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  padding: 0 2px;
+}
+
+.cork-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.cork-legend-chip {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  border: 1.5px solid var(--ink);
+  display: inline-block;
+}
+
+.cork-legend-chip.is-done {
+  background: var(--mat-green);
+  border-color: var(--mat-dark);
+}
+
+.cork-legend-chip.is-current {
+  background: var(--accent);
+}
+
+.cork-legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  display: inline-block;
+}
+
+.cork-legend-dot.is-milestone {
+  background: var(--tape-yellow);
+}
+
+.cork-legend-dot.is-race {
+  background: #dc2626;
+}
+
+.resource-alert-pulse {
+  background: #fee2e2;
+  border-color: #b91c1c;
+  color: #7f1d1d;
+  animation: resourceAlertPulse 1.9s ease-in-out infinite;
+}
+
+.resource-alert-pulse.is-warn {
+  background: #fef3c7;
+  border-color: #b45309;
+  color: #78350f;
+  animation-name: resourceWarnPulse;
+}
+
+@keyframes resourceAlertPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(185, 28, 28, 0.36);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(185, 28, 28, 0.14);
+  }
+}
+
+@keyframes resourceWarnPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(180, 83, 9, 0.36);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(180, 83, 9, 0.14);
+  }
+}
+
+.workshop-alert-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 2px solid #b91c1c;
+  background: #fef2f2;
+  color: #7f1d1d;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.45;
+  box-shadow: 0 2px 0 rgba(185, 28, 28, 0.18);
+}
+
+.workshop-alert-banner.is-warn {
+  border-color: #b45309;
+  background: #fffbeb;
+  color: #78350f;
+  box-shadow: 0 2px 0 rgba(180, 83, 9, 0.18);
+}
+
+.workshop-alert-banner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.workshop-alert-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 /* Header Compact Metrics Strip (shown on non-weekly phases & WeekExecutionPanel) */
 .metrics-grid {
   display: grid;
@@ -523,6 +642,8 @@ input {
   gap: 16px;
   align-items: stretch;
   margin-bottom: 18px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cutting-mat-stage {
@@ -539,6 +660,9 @@ input {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .mat-stage-header {
@@ -595,6 +719,7 @@ input {
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
   gap: 14px;
   align-items: center;
+  min-width: 0;
 }
 
 .mat-car-bench {
@@ -606,6 +731,8 @@ input {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 @keyframes matUpgradeFlash {
@@ -649,7 +776,20 @@ input {
 }
 
 .workshop-gauges-card {
-  background: var(--paper);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    radial-gradient(rgba(42, 33, 27, 0.028) 1px, transparent 0);
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  background-size: 10px 1.5px, 1.5px 10px, 10px 1.5px, 1.5px 10px, 10px 1.5px, 1.5px 10px, 10px 1.5px, 1.5px 10px, 7px 7px;
+  background-position: 5px 5px, 5px 5px, calc(100% - 5px) 5px, calc(100% - 5px) 5px, 5px calc(100% - 5px), 5px calc(100% - 5px), calc(100% - 5px) calc(100% - 5px), calc(100% - 5px) calc(100% - 5px), 0 0;
   color: var(--ink);
   border: 3px solid var(--ink);
   border-radius: 16px;
@@ -669,12 +809,46 @@ input {
 }
 
 .gauge-row {
+  position: relative;
   display: grid;
   grid-template-columns: 74px minmax(0, 1fr) 30px;
   align-items: center;
   gap: 7px;
   font-size: 12.5px;
   font-weight: 800;
+}
+
+.gauge-delta-float {
+  position: absolute;
+  right: 32px;
+  top: -8px;
+  font-family: var(--font-num);
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--ok);
+  text-shadow: 0 1px 0 rgba(255, 253, 248, 0.92);
+  pointer-events: none;
+  z-index: 4;
+  animation: gaugeDeltaFloat 1.25s var(--ease-out) forwards;
+}
+
+.gauge-delta-float.is-neg {
+  color: var(--danger);
+}
+
+@keyframes gaugeDeltaFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.92);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px) scale(1);
+  }
 }
 
 .gauge-track {
@@ -697,12 +871,14 @@ input {
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 12px;
   align-items: end;
+  min-width: 0;
 }
 
 .polaroid-row {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 7px;
+  min-width: 0;
 }
 
 .polaroid-card {
@@ -798,6 +974,7 @@ input {
 }
 
 .bubble-body-enter {
+  padding-bottom: 10px;
   animation: bubbleSwapIn 240ms var(--ease-out);
 }
 
@@ -836,13 +1013,24 @@ input {
 
 .bubble-speaker-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-wrap: nowrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 5px;
+  gap: 8px;
+  margin-bottom: 6px;
   font-size: 13px;
   font-weight: 900;
+}
+
+.bubble-speaker-row > span:first-child {
+  min-width: 0;
+  flex: 1;
+  row-gap: 4px;
+}
+
+.bubble-speaker-row > .tag {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .bubble-quote {
@@ -856,9 +1044,45 @@ input {
 .bubble-traits {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 10px;
+  margin-top: 2px;
   font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.45;
+}
+
+.crew-context-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f5efe3;
+  color: #5b4939;
+  border: 1.5px solid #cbb595;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.crew-banter-box {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--card-brass);
+  background-color: var(--card-ivory);
+  background-image:
+    radial-gradient(rgba(42, 33, 27, 0.03) 1px, transparent 0);
+  background-size: 6px 6px;
+  color: #3a2e25;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.crew-banter-speaker {
+  font-weight: 900;
+  color: var(--mat-green);
+  margin-right: 4px;
 }
 
 .mood-tag-great { background: #dcfce7; border-color: #15803d; color: #14532d; }
@@ -888,7 +1112,20 @@ input {
 }
 
 .clipboard-sheet {
-  background: var(--paper);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    radial-gradient(rgba(42, 33, 27, 0.028) 1px, transparent 0);
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  background-size: 12px 1.5px, 1.5px 12px, 12px 1.5px, 1.5px 12px, 12px 1.5px, 1.5px 12px, 12px 1.5px, 1.5px 12px, 7px 7px;
+  background-position: 6px 6px, 6px 6px, calc(100% - 6px) 6px, calc(100% - 6px) 6px, 6px calc(100% - 6px), 6px calc(100% - 6px), calc(100% - 6px) calc(100% - 6px), calc(100% - 6px) calc(100% - 6px), 0 0;
   border: 2.5px solid var(--ink);
   border-radius: 15px;
   padding: 13px;
@@ -896,6 +1133,24 @@ input {
   flex-direction: column;
   gap: 10px;
   flex: 1;
+}
+
+.slot-deboss-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #8f7a62;
+  background: rgba(213, 196, 173, 0.24);
+  border: 1px solid rgba(181, 158, 132, 0.4);
+  box-shadow: inset 0 2px 4px rgba(42, 33, 27, 0.09), 0 1px 0 rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
 }
 
 .play-card-slot {
@@ -956,7 +1211,20 @@ input {
 }
 
 .action-playing-card {
-  background: var(--card-ivory);
+  background-color: var(--card-ivory);
+  background-image:
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    radial-gradient(rgba(42, 33, 27, 0.032) 1px, transparent 0);
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  background-size: 9px 1.5px, 1.5px 9px, 9px 1.5px, 1.5px 9px, 9px 1.5px, 1.5px 9px, 9px 1.5px, 1.5px 9px, 6px 6px;
+  background-position: 4px 4px, 4px 4px, calc(100% - 4px) 4px, calc(100% - 4px) 4px, 4px calc(100% - 4px), 4px calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), 0 0;
   color: var(--ink);
   border: 2.5px solid var(--card-brass);
   border-radius: 14px;
@@ -1140,7 +1408,20 @@ input {
 
 /* ================= IVORY EMBOSSED GAME CARDS (TALENTS, PARTS, CHOICES) ================= */
 .ivory-game-card {
-  background: var(--card-ivory);
+  background-color: var(--card-ivory);
+  background-image:
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    linear-gradient(var(--card-brass), var(--card-brass)),
+    radial-gradient(rgba(42, 33, 27, 0.032) 1px, transparent 0);
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
+  background-size: 9px 1.5px, 1.5px 9px, 9px 1.5px, 1.5px 9px, 9px 1.5px, 1.5px 9px, 9px 1.5px, 1.5px 9px, 6px 6px;
+  background-position: 4px 4px, 4px 4px, calc(100% - 4px) 4px, calc(100% - 4px) 4px, 4px calc(100% - 4px), 4px calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), 0 0;
   color: var(--ink);
   border: 2.5px solid var(--card-brass);
   border-radius: 15px;
@@ -1419,8 +1700,14 @@ button.ivory-game-card:hover:not(:disabled) {
 
 .crew-pick-head {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.crew-specialty-tag {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .crew-role {
@@ -1527,6 +1814,15 @@ button.ivory-game-card:hover:not(:disabled) {
   border: 3px solid var(--ink);
   border-radius: 16px;
   padding: 13px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.car-preview-box svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 .selected-talents-strip {
@@ -1789,40 +2085,115 @@ button.ivory-game-card:hover:not(:disabled) {
 
 /* ================= RACE TRACK, GANTRY & SCRUTINEERING ================= */
 .lights-gantry {
-  background: var(--ink);
-  color: #ffffff;
+  background:
+    radial-gradient(circle at 12px 12px, rgba(255, 255, 255, 0.2) 1.5px, transparent 2.5px),
+    radial-gradient(circle at calc(100% - 12px) 12px, rgba(255, 255, 255, 0.2) 1.5px, transparent 2.5px),
+    radial-gradient(circle at 12px calc(100% - 12px), rgba(255, 255, 255, 0.15) 1.5px, transparent 2.5px),
+    radial-gradient(circle at calc(100% - 12px) calc(100% - 12px), rgba(255, 255, 255, 0.15) 1.5px, transparent 2.5px),
+    linear-gradient(180deg, #3f3630 0%, #2a211b 55%, #1e1713 100%);
+  color: #fffdf8;
   border: 3px solid var(--ink);
   border-radius: 16px;
-  padding: 14px;
+  padding: 15px 16px;
   margin-bottom: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 5px 0 #c9b59a;
 }
 
 .gantry-box {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
+}
+
+.gantry-truss {
+  padding: 9px 14px;
+  border-radius: 13px;
+  border: 2.5px solid #0f172a;
+  background: linear-gradient(180deg, #525963 0%, #2b3038 42%, #171a1f 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.45),
+    0 4px 0 rgba(0, 0, 0, 0.35);
+  max-width: 100%;
 }
 
 .lights-row {
   display: flex;
   gap: 12px;
   justify-content: center;
+  align-items: center;
+}
+
+.light-lamp-bezel {
+  padding: 4px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #64748b 0%, #1e293b 70%);
+  border: 1.5px solid #090d12;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.22);
 }
 
 .light-lamp {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  background: #3b312a;
-  border: 2.5px solid #6b5a4d;
-  transition: background-color 0.08s ease;
+  background: radial-gradient(circle at 35% 30%, #4b3d35 0%, #231c18 68%);
+  border: 2px solid #16110e;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.65);
+  transition: background-color 80ms ease, border-color 80ms ease, box-shadow 80ms ease;
 }
 
 .light-lamp.lit,
 .light-lamp.on {
-  background: #ef4444;
+  background: radial-gradient(circle at 35% 30%, #ff9b9b 0%, #ef4444 45%, #991b1b 100%);
   border-color: #fecaca;
+  box-shadow:
+    0 0 14px rgba(239, 68, 68, 0.85),
+    inset 0 1px 3px rgba(255, 255, 255, 0.55);
+}
+
+.gantry-go-bar {
+  width: min(300px, 100%);
+  height: 9px;
+  border-radius: 999px;
+  border: 2px solid #0f172a;
+  background: linear-gradient(180deg, #1f2937 0%, #111827 100%);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+  transition: background-color 80ms ease, border-color 80ms ease, box-shadow 80ms ease;
+}
+
+.gantry-go-bar.is-go {
+  background: linear-gradient(90deg, #16a34a 0%, #4ade80 50%, #16a34a 100%);
+  border-color: #bbf7d0;
+  box-shadow: 0 0 16px rgba(74, 222, 128, 0.85), inset 0 1px 2px rgba(255, 255, 255, 0.65);
+  animation: goBarPulse 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes goBarPulse {
+  from { opacity: 0.85; }
+  to { opacity: 1; }
+}
+
+.gantry-readout {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fef3c7;
+  background: rgba(255, 253, 248, 0.1);
+  border: 1.5px solid rgba(200, 164, 93, 0.55);
+  border-radius: 999px;
+  padding: 4px 14px;
+}
+
+.btn-go-action {
+  background: #16a34a;
+  color: #ffffff;
+  border-color: var(--ink);
+  box-shadow: 0 3px 0 #14532d;
+}
+
+.btn-go-action:hover:not(:disabled) {
+  background: #15803d;
+  color: #ffffff;
 }
 
 .btn-danger {
@@ -1840,8 +2211,9 @@ button.ivory-game-card:hover:not(:disabled) {
   background: var(--mat-green);
   border: 3px solid var(--ink);
   border-radius: 16px;
-  padding: 10px;
+  padding: 10px 12px;
   margin-bottom: 12px;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.22);
 }
 
 .scrut-row {
@@ -1991,6 +2363,45 @@ button.ivory-game-card:hover:not(:disabled) {
   margin-bottom: 0;
 }
 
+.trophy-progress-wrap {
+  margin-bottom: 14px;
+  padding: 10px 13px;
+  border-radius: 14px;
+  border: 2px solid var(--card-brass);
+  background-color: var(--card-ivory);
+  background-image: radial-gradient(rgba(42, 33, 27, 0.028) 1px, transparent 0);
+  background-size: 6px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.trophy-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.trophy-progress-track {
+  width: 100%;
+  height: 11px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: #ede4d6;
+  overflow: hidden;
+}
+
+.trophy-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--mat-green) 0%, var(--card-brass) 100%);
+  transition: width 420ms var(--ease-out);
+}
+
 .sticker-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2043,6 +2454,150 @@ button.ivory-game-card:hover:not(:disabled) {
   font-size: 11.5px;
   font-weight: 800;
   color: var(--ink-muted);
+}
+
+/* ================= 3D CAR VIEWPORT (THREE.JS STAGE) ================= */
+.car3d-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.car3d-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 220px;
+  border-radius: 13px;
+  border: 2.5px solid #16322a;
+  overflow: hidden;
+  background: linear-gradient(180deg, #25594c 0%, #1d4a3f 68%, #15382f 100%);
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.24);
+  touch-action: none;
+}
+
+.car3d-viewport.is-compact {
+  aspect-ratio: 2.15 / 1;
+  min-height: 170px;
+}
+
+.car3d-canvas-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+.car3d-canvas-host:active {
+  cursor: grabbing;
+}
+
+.car3d-canvas-host canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.car3d-top-controls {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.car3d-cam-bar {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.92);
+  border: 1.8px solid var(--ink);
+  box-shadow: 0 2px 0 rgba(42, 33, 27, 0.22);
+  pointer-events: auto;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.car3d-cam-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.car3d-cam-btn {
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 2px 6.5px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+
+.car3d-cam-btn:hover {
+  background: #fef3c7;
+}
+
+.car3d-cam-btn.active {
+  background: var(--mat-green);
+  color: #fffdf8;
+  border-color: var(--mat-dark);
+}
+
+.car3d-top-controls .car-airflow-toggle {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  top: auto;
+  right: auto;
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+
+.car3d-drag-hint {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  z-index: 3;
+  pointer-events: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(16, 46, 39, 0.74);
+  color: #eef8f5;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.car3d-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(29, 74, 63, 0.92);
+  color: var(--desk-bg);
+  font-size: 12.5px;
+  font-weight: 800;
 }
 
 /* ================= CAR SHOWCASE STAGE (STUDIO RENDERS + 3D TILT + AIRFLOW) ================= */
@@ -2365,6 +2920,29 @@ button.ivory-game-card:hover:not(:disabled) {
 @media (max-width: 600px) {
   .app-shell {
     padding: 12px 10px 44px;
+    width: 100%;
+    overflow-x: hidden;
+  }
+
+  .panel {
+    padding: 13px 12px;
+  }
+
+  .cutting-mat-stage {
+    padding: 12px 10px 15px;
+  }
+
+  .mat-car-bench {
+    padding: 10px 9px 22px;
+  }
+
+  .sticky-spec-note {
+    transform: none;
+    max-width: 100%;
+  }
+
+  .input-field {
+    max-width: 100%;
   }
 
   .cork-pin-ruler.cols-16,
@@ -2386,6 +2964,63 @@ button.ivory-game-card:hover:not(:disabled) {
     flex-direction: column;
     align-items: stretch;
   }
+
+  .lights-gantry {
+    padding: 12px 10px;
+  }
+
+  .gantry-truss {
+    padding: 7px 10px;
+  }
+
+  .lights-row {
+    gap: 8px;
+  }
+
+  .light-lamp {
+    width: 26px;
+    height: 26px;
+  }
+
+  .car3d-viewport {
+    min-height: 190px;
+  }
+
+  .car3d-viewport.is-compact {
+    min-height: 155px;
+  }
+
+  .car3d-top-controls {
+    top: 6px;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    gap: 4px;
+  }
+
+  .car3d-cam-btn {
+    padding: 2px 5.5px;
+    font-size: 9.5px;
+  }
+
+  .car3d-drag-hint {
+    bottom: 6px;
+    right: 6px;
+    font-size: 9.5px;
+    padding: 2px 7px;
+  }
+
+  .car3d-top-controls .car-airflow-toggle {
+    padding: 2px 8px;
+    font-size: 10px;
+  }
+
+  .resource-envelope,
+  .resource-cup,
+  .resource-pill {
+    font-size: 12.5px;
+    padding: 5px 9px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2395,6 +3030,11 @@ button.ivory-game-card:hover:not(:disabled) {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .resource-alert-pulse,
+  .gantry-go-bar.is-go {
+    animation: none !important;
   }
 
   .car-studio-inner {

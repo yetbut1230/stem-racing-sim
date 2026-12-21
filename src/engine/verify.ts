@@ -16,6 +16,8 @@ import {
   executeWeeklyActions,
   executeWeeklyActionsDetailed,
   finishMidSeasonRace,
+  getCrewBubbleText,
+  getCrewInteractiveDialogue,
   resolveDecisionChoice,
   transitionToWorldFinals,
   unlockAndEquipPart,
@@ -236,6 +238,74 @@ worldSim.phase = 'ending';
 const ending = determineEnding(worldSim);
 const unlockedAchs = evaluateNewAchievements(worldSim, []);
 assert(unlockedAchs.length >= 2, 'Full run should unlock multiple achievements');
+
+// 8. Interactive crew dialogue & cross-crew banter checks
+const leoMember = CREW_CANDIDATES.find((c) => c.id === 'leo')!;
+const hoMember = CREW_CANDIDATES.find((c) => c.id === 'ho')!;
+const jayMember = CREW_CANDIDATES.find((c) => c.id === 'jay')!;
+const ronMember = CREW_CANDIDATES.find((c) => c.id === 'ron')!;
+const tungMember = CREW_CANDIDATES.find((c) => c.id === 'tung')!;
+
+// Part reaction + coexisting pair banter (leo + ho are both in crewSix)
+const partDlg = getCrewInteractiveDialogue(initial, leoMember, [], 'wing_t2');
+assert(
+  partDlg.mainText.includes('整流罩') || partDlg.mainText.includes('CFD'),
+  `Expected Leo reaction to wing_t2, got: ${partDlg.mainText}`
+);
+assert(partDlg.contextTag?.includes('WG-204'), 'Part dialogue should include specCode contextTag');
+assert(
+  partDlg.partnerReply?.partnerName === hoMember.name,
+  `Expected Ho partnerReply when Leo+Ho coexist, got ${partDlg.partnerReply?.partnerName}`
+);
+
+// Selected action reaction + doubled action tag
+const actionDlg = getCrewInteractiveDialogue(initial, leoMember, ['aero_rd'], null);
+assert(
+  actionDlg.contextTag?.includes('專長'),
+  `Expected specialist contextTag for Leo on aero_rd, got ${actionDlg.contextTag}`
+);
+assert(
+  actionDlg.partnerReply?.partnerName === hoMember.name,
+  'Action dialogue should trigger coexisting partner banter'
+);
+const doubledDlg = getCrewInteractiveDialogue(initial, leoMember, ['aero_rd', 'aero_rd'], null);
+assert(
+  doubledDlg.contextTag?.includes('雙輪'),
+  `Expected doubled action contextTag, got ${doubledDlg.contextTag}`
+);
+
+// Coexisting ron + tung pair check
+const ronTungState = { ...initial, crew: [ronMember, tungMember, leoMember] };
+const ronDlg = getCrewInteractiveDialogue(ronTungState, ronMember, ['rest'], null);
+assert(
+  ronDlg.partnerReply?.partnerName === tungMember.name,
+  `Expected Tung partnerReply when Ron+Tung coexist, got ${ronDlg.partnerReply?.partnerName}`
+);
+
+// Non-coexisting fallback (jay is NOT in crewSix; sze is NOT in crewSix; leo without ho)
+const soloLeoState = { ...initial, crew: [leoMember, jayMember] };
+const soloDlg = getCrewInteractiveDialogue(soloLeoState, leoMember, ['aero_rd'], 'sidepod_t2');
+assert(
+  soloDlg.partnerReply === undefined,
+  'Non-coexisting pair must not emit partnerReply'
+);
+
+// Idle fallback matches getCrewBubbleText tone
+const idleDlg = getCrewInteractiveDialogue(initial, leoMember, [], null);
+assert(
+  idleDlg.mainText === getCrewBubbleText(initial, leoMember),
+  'Idle dialogue mainText must match getCrewBubbleText'
+);
+
+const underweightDlg = getCrewInteractiveDialogue(underweightState, leoMember, [], null);
+assert(
+  underweightDlg.mainText === getCrewBubbleText(underweightState, leoMember),
+  'Underweight idle dialogue must match getCrewBubbleText'
+);
+assert(
+  underweightDlg.contextTag === '低於 50.0g',
+  `Expected underweight contextTag, got ${underweightDlg.contextTag}`
+);
 
 console.log(
   `ALL CHECKS PASSED (${GAME_EVENTS.length} events, ${CREW_CANDIDATES.length} crew) // Regional=${regResult.totalScore} (P${regResult.rank}), World=${worldResult.totalScore} (P${worldResult.rank}), Ending="${ending.title}", Unlocked=${unlockedAchs.length} achievements`

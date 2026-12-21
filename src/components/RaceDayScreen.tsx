@@ -370,94 +370,121 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
             點擊「準備發射」後五盞紅燈將依序亮起，在<strong>五燈全滅瞬間</strong>按下空白鍵（Space）或點擊發射鈕！偷跑將加罰 +0.250s。
           </p>
 
-          <div className="gantry-box">
-            <div className="lights-row" aria-label="起跑五紅燈">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <div
-                  key={n}
-                  className={`light-lamp ${litLights >= n ? 'on' : ''}`}
-                />
-              ))}
-            </div>
-
-            {launchPhase === 'idle' && (
-              <button type="button" className="btn" onClick={beginCountdown}>
-                裝填 CO2 氣瓶・準備發射
-              </button>
-            )}
-
-            {(launchPhase === 'countdown' || launchPhase === 'go') && (
-              <button
-                type="button"
-                className={`btn ${launchPhase === 'go' ? 'btn-danger' : ''}`}
-                style={{ minWidth: 240, padding: '14px 24px', fontSize: 16 }}
-                onClick={triggerLaunch}
-              >
-                {launchPhase === 'go'
-                  ? 'LIGHTS OUT!! 立即按此 / SPACE 發射'
-                  : '等待紅燈熄滅... (勿偷跑)'}
-              </button>
-            )}
-
-            {(launchPhase === 'running' || launchPhase === 'done') && (
-              <div className="mono" style={{ fontSize: 14, fontWeight: 700 }}>
-                {jumpStart
-                  ? 'JUMP START DETECTED! 偷跑違規罰秒 +0.250s'
-                  : `REACTION TIME: ${trackStats?.effectiveReaction.toFixed(3)}s`}
+          <div className="lights-gantry">
+            <div className="gantry-box">
+              <div className="gantry-truss" aria-label="起跑五紅燈燈架">
+                <div className="lights-row">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <div key={n} className="light-lamp-bezel">
+                      <div
+                        className={`light-lamp ${litLights >= n ? 'on' : ''}`}
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
-            )}
+              <div
+                className={`gantry-go-bar ${launchPhase === 'go' ? 'is-go' : ''}`}
+                aria-hidden="true"
+              />
+
+              {launchPhase === 'idle' && (
+                <button type="button" className="btn" onClick={beginCountdown}>
+                  裝填 CO2 氣瓶・準備發射
+                </button>
+              )}
+
+              {(launchPhase === 'countdown' || launchPhase === 'go') && (
+                <button
+                  type="button"
+                  className={`btn ${launchPhase === 'go' ? 'btn-go-action' : 'btn-danger'}`}
+                  style={{ minWidth: 240, padding: '14px 24px', fontSize: 16 }}
+                  onClick={triggerLaunch}
+                >
+                  {launchPhase === 'go'
+                    ? '五燈全滅・立即發射 (SPACE)'
+                    : '等待紅燈熄滅・請勿偷跑'}
+                </button>
+              )}
+
+              {(launchPhase === 'running' || launchPhase === 'done') && (
+                <div className="gantry-readout mono">
+                  {jumpStart
+                    ? '偷跑違規罰秒 +0.250s'
+                    : `反應時間：${trackStats?.effectiveReaction.toFixed(3)}s`}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="track-svg-wrap">
             <svg
-              viewBox="0 0 800 100"
+              viewBox="0 0 800 108"
               width="100%"
-              height="100"
+              height="108"
               role="img"
               aria-label="20公尺直道發射動畫"
             >
-              <rect x="24" y="20" width="8" height="52" fill="#0284c7" opacity="0.2" />
-              <rect x="762" y="20" width="8" height="52" fill="#dc2626" opacity="0.25" />
-              <rect x="764" y="20" width="4" height="13" fill="#16324f" />
-              <rect x="768" y="33" width="4" height="13" fill="#16324f" />
-              <rect x="764" y="46" width="4" height="13" fill="#16324f" />
-              <rect x="768" y="59" width="4" height="13" fill="#16324f" />
-              <line x1="30" y1="72" x2="770" y2="72" stroke="#f5c84b" strokeWidth="2.5" />
-              {[0, 5, 10, 15, 20].map((m) => {
-                const x = 30 + (m / 20) * 740;
+              <rect x="24" y="16" width="6" height="58" fill="#e0f2fe" opacity="0.28" />
+              <g aria-hidden="true">
+                <rect x="760" y="10" width="20" height="8" rx="2" fill="#2a211b" stroke="#f5c84b" strokeWidth="1.2" />
+                <rect x="760" y="74" width="20" height="6" rx="1.5" fill="#2a211b" />
+                {Array.from({ length: 7 }, (_, row) =>
+                  [0, 1].map((col) => {
+                    const isDark = (row + col) % 2 === 0;
+                    return (
+                      <rect
+                        key={`${row}-${col}`}
+                        x={762 + col * 8}
+                        y={18 + row * 8}
+                        width="8"
+                        height="8"
+                        fill={isDark ? '#1e293b' : '#fffdf8'}
+                      />
+                    );
+                  })
+                )}
+              </g>
+              <line x1="30" y1="74" x2="762" y2="74" stroke="#f5c84b" strokeWidth="2.5" />
+              {Array.from({ length: 21 }, (_, m) => {
+                const x = 30 + (m / 20) * 732;
+                const isMajor = m % 5 === 0;
                 return (
                   <g key={m}>
                     <line
                       x1={x}
-                      y1="64"
+                      y1={isMajor ? 66 : 70}
                       x2={x}
-                      y2="78"
-                      stroke={m === 20 ? '#f5c84b' : '#ffffff'}
-                      strokeWidth="1.8"
+                      y2={isMajor ? 81 : 78}
+                      stroke={m === 20 ? '#f5c84b' : isMajor ? '#fffdf8' : 'rgba(255,253,248,0.5)'}
+                      strokeWidth={isMajor ? 1.8 : 1}
                     />
-                    <text
-                      x={x}
-                      y="93"
-                      textAnchor="middle"
-                      fontSize="11"
-                      fontFamily="Space Grotesk, sans-serif"
-                      fill={m === 20 ? '#f5c84b' : '#d7ebe4'}
-                    >
-                      {m}m
-                    </text>
+                    {isMajor && (
+                      <text
+                        x={x}
+                        y="97"
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight="700"
+                        fontFamily="Space Grotesk, sans-serif"
+                        fill={m === 20 ? '#f5c84b' : '#d7ebe4'}
+                      >
+                        {m}m
+                      </text>
+                    )}
                   </g>
                 );
               })}
               <line
                 x1="30"
-                y1="56"
-                x2="770"
-                y2="56"
+                y1="57"
+                x2="762"
+                y2="57"
                 stroke="#94a3b8"
                 strokeWidth="1.2"
                 strokeDasharray="4 4"
               />
-              <g transform={`translate(${30 + carProgress * 665}, 31)`}>
+              <g transform={`translate(${30 + carProgress * 658}, 32)`}>
                 <SprintCarSvg
                   bodyColor="#fbf6ec"
                   accentColor="#e05328"
@@ -511,13 +538,63 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
           </p>
 
           <div className="track-svg-wrap" style={{ marginTop: 0, marginBottom: 14 }}>
-            <svg viewBox="0 0 800 130" width="100%" height="130" aria-label="1v1 雙車並道賽道">
-              <rect x="762" y="12" width="8" height="100" fill="#dc2626" opacity="0.25" />
-              <text x="30" y="24" fontSize="11" fontWeight="700" fill="#ffffff">
+            <svg viewBox="0 0 800 138" width="100%" height="138" aria-label="1v1 雙車並道賽道">
+              <rect x="24" y="10" width="6" height="104" fill="#e0f2fe" opacity="0.28" />
+              <g aria-hidden="true">
+                <rect x="760" y="6" width="20" height="8" rx="2" fill="#2a211b" stroke="#f5c84b" strokeWidth="1.2" />
+                <rect x="760" y="112" width="20" height="6" rx="1.5" fill="#2a211b" />
+                {Array.from({ length: 12 }, (_, row) =>
+                  [0, 1].map((col) => {
+                    const isDark = (row + col) % 2 === 0;
+                    return (
+                      <rect
+                        key={`${row}-${col}`}
+                        x={762 + col * 8}
+                        y={14 + row * 8.1}
+                        width="8"
+                        height="8.2"
+                        fill={isDark ? '#1e293b' : '#fffdf8'}
+                      />
+                    );
+                  })
+                )}
+              </g>
+              <line x1="30" y1="114" x2="762" y2="114" stroke="rgba(255,253,248,0.45)" strokeWidth="1.2" />
+              {Array.from({ length: 21 }, (_, m) => {
+                const x = 30 + (m / 20) * 732;
+                const isMajor = m % 5 === 0;
+                return (
+                  <g key={m}>
+                    <line
+                      x1={x}
+                      y1={isMajor ? 108 : 111}
+                      x2={x}
+                      y2={isMajor ? 120 : 117}
+                      stroke={m === 20 ? '#f5c84b' : isMajor ? '#fffdf8' : 'rgba(255,253,248,0.5)'}
+                      strokeWidth={isMajor ? 1.8 : 1}
+                    />
+                    {isMajor && (
+                      <text
+                        x={x}
+                        y="133"
+                        textAnchor="middle"
+                        fontSize="10.5"
+                        fontWeight="700"
+                        fontFamily="Space Grotesk, sans-serif"
+                        fill={m === 20 ? '#f5c84b' : '#d7ebe4'}
+                      >
+                        {m}m
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+
+              <text x="34" y="23" fontSize="11" fontWeight="700" fill="#ffffff">
                 第一跑道：{state.teamName} ({state.carVersion})
               </text>
-              <line x1="30" y1="48" x2="770" y2="48" stroke="#f5c84b" strokeWidth="2" />
-              <g transform={`translate(${30 + koPlayerProg * 665}, 24)`}>
+              <line x1="30" y1="47" x2="762" y2="47" stroke="#f5c84b" strokeWidth="2" />
+              <g transform={`translate(${30 + koPlayerProg * 658}, 23)`}>
                 <SprintCarSvg
                   bodyColor="#fbf6ec"
                   accentColor="#e05328"
@@ -525,11 +602,11 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
                 />
               </g>
 
-              <text x="30" y="78" fontSize="11" fontWeight="700" fill="#fecaca">
+              <text x="34" y="75" fontSize="11" fontWeight="700" fill="#fecaca">
                 第二跑道：{koRound === 1 ? '半決賽強敵' : '決賽頭號對手'}
               </text>
-              <line x1="30" y1="102" x2="770" y2="102" stroke="#94a3b8" strokeWidth="2" />
-              <g transform={`translate(${30 + koOppProg * 665}, 78)`}>
+              <line x1="30" y1="99" x2="762" y2="99" stroke="#94a3b8" strokeWidth="2" />
+              <g transform={`translate(${30 + koOppProg * 658}, 75)`}>
                 <SprintCarSvg
                   bodyColor="#dc2626"
                   accentColor="#f5c84b"
