@@ -133,6 +133,21 @@ export function WeekExecutionPanel({
         </div>
       </div>
 
+      {report.comboTriggered && (
+        <div className="combo-stamp-banner">
+          <div className="combo-stamp-head">
+            <span className="tag tag-gold">
+              <UiIcon name="spark" size={12} /> 雙卡連招觸發
+            </span>
+            <strong className="combo-stamp-title">{report.comboTriggered.name}</strong>
+            <span className="combo-stamp-badge tabular">
+              {report.comboTriggered.badgeText}
+            </span>
+          </div>
+          <div className="combo-stamp-desc">{report.comboTriggered.description}</div>
+        </div>
+      )}
+
       <div className="crew-cards-grid">
         {report.steps.map((step, idx) => {
           const isSlot1 = idx === 0;
@@ -214,6 +229,40 @@ export function WeekExecutionPanel({
           );
         })}
       </div>
+
+      {((report.bondDeltas && report.bondDeltas.length > 0) ||
+        (report.sponsorEvents && report.sponsorEvents.length > 0)) && (
+        <div className="exec-post-summary">
+          {report.bondDeltas && report.bondDeltas.length > 0 && (
+            <div className="delta-chip-row" style={{ marginTop: 0 }}>
+              <span className="tag">羈絆提升</span>
+              {report.bondDeltas.map((b) => (
+                <span key={b.crewId} className="delta-chip tone-pos">
+                  {b.crewName} +{b.delta} ({b.newBond}/100)
+                  {b.leveledUpTo ? ` · 升至 Lv.${b.leveledUpTo}` : ''}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {report.sponsorEvents && report.sponsorEvents.length > 0 && (
+            <div className="delta-chip-row">
+              <span className="tag tag-gold">贊助結算</span>
+              {report.sponsorEvents.map((ev) => (
+                <span
+                  key={ev.contractId}
+                  className={`delta-chip ${ev.status === 'completed' ? 'tone-pos' : 'tone-neg'}`}
+                >
+                  {ev.name} {ev.status === 'completed' ? '履約' : '違約'}{' '}
+                  {ev.cashDelta >= 0
+                    ? `+HK$${ev.cashDelta.toLocaleString()}`
+                    : `-HK$${Math.abs(ev.cashDelta).toLocaleString()}`}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div
         style={{

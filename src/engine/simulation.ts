@@ -4,9 +4,20 @@ import { GAME_EVENTS } from '../data/events.ts';
 import { JUDGE_QUESTIONS } from '../data/judges.ts';
 import { CAR_PARTS } from '../data/parts.ts';
 import { CREW_CANDIDATES } from '../data/crew.ts';
+import { CARD_COMBOS, CREW_OVERDRIVES } from '../data/combos.ts';
+import {
+  DEFAULT_LIVERY,
+  DEFAULT_TUNING,
+  normalizeRacingNumber,
+} from '../data/livery.ts';
+import { SPONSOR_CONTRACTS } from '../data/sponsors.ts';
+import { REGIONAL_RIVAL_DEFS, WORLD_RIVAL_DEFS } from '../data/rivals.ts';
 import type {
   ActionDeltaChip,
+  ActiveSponsorContract,
+  CardCombo,
   CarPart,
+  CarTuning,
   ChallengeFlags,
   ChallengeMode,
   ChoiceRequirement,
@@ -22,11 +33,13 @@ import type {
   GameState,
   JudgeQuestion,
   KnockoutRoundResult,
+  LiveryConfig,
   Milestone,
   PartSlot,
   RaceResult,
   RiskCheck,
   ScrutineeringCheck,
+  SponsorContractDef,
   StatKey,
   Stats,
   StationedCrewMap,
@@ -199,6 +212,24 @@ export function rollWeeklyStationedCrew(
   return map;
 }
 
+export function getCrewBondLevel(bond: number): 1 | 2 | 3 {
+  if (bond >= 100) return 3;
+  if (bond >= 50) return 2;
+  return 1;
+}
+
+export function findCardCombo(actions: WeeklyActionId[]): CardCombo | null {
+  if (actions.length !== 2) return null;
+  const [first, second] = actions;
+  for (const combo of CARD_COMBOS) {
+    const [a, b] = combo.actions;
+    if ((first === a && second === b) || (first === b && second === a)) {
+      return combo;
+    }
+  }
+  return null;
+}
+
 export function getStationBonusInfo(
   state: GameState,
   actionId: WeeklyActionId
@@ -215,9 +246,13 @@ export function getStationBonusInfo(
     .filter((c): c is CrewMember => Boolean(c));
   const hasSpecialist = stationedMembers.some((c) => c.favAction === actionId);
   const hasSynergy = stationedMembers.length >= 2;
+  const lv2PlusCount = stationedMembers.filter(
+    (c) => (state.crewBonds?.[c.id] ?? 0) >= 50
+  ).length;
   let mult = 1.0;
   if (hasSpecialist) mult += 0.2;
   if (hasSynergy) mult += 0.15;
+  mult += lv2PlusCount * 0.08;
 
   let badgeLabel = '';
   if (hasSpecialist && hasSynergy) {
@@ -227,8 +262,338 @@ export function getStationBonusInfo(
   } else if (hasSynergy) {
     badgeLabel = '雙人協同 +15%';
   }
+  if (lv2PlusCount > 0) {
+    const bondPct = lv2PlusCount * 8;
+    badgeLabel = badgeLabel
+      ? `${badgeLabel} · 羈絆 +${bondPct}%`
+      : `羈絆協同 +${bondPct}%`;
+  }
 
   return { stationedMembers, mult, hasSpecialist, hasSynergy, badgeLabel };
+}
+
+export function reassignCrewMember(
+  state: GameState,
+  crewId: string,
+  targetAction: WeeklyActionId
+): GameState {
+  if (state.weeklyReassignUsed) return state;
+  const member = state.crew.find((c) => c.id === crewId);
+  if (!member) return state;
+  const currentAtTarget = state.weeklyStationedCrew[targetAction] ?? [];
+  if (currentAtTarget.includes(crewId)) return state;
+
+  const nextStationed: StationedCrewMap = {
+    aero_rd: (state.weeklyStationedCrew.aero_rd ?? []).filter((id) => id !== crewId),
+    cnc_mfg: (state.weeklyStationedCrew.cnc_mfg ?? []).filter((id) => id !== crewId),
+    track_test: (state.weeklyStationedCrew.track_test ?? []).filter((id) => id !== crewId),
+    docs_pit: (state.weeklyStationedCrew.docs_pit ?? []).filter((id) => id !== crewId),
+    sponsor: (state.weeklyStationedCrew.sponsor ?? []).filter((id) => id !== crewId),
+    rest: (state.weeklyStationedCrew.rest ?? []).filter((id) => id !== crewId),
+  };
+  nextStationed[targetAction] = [...nextStationed[targetAction], crewId];
+
+  const actionName =
+    WEEKLY_ACTIONS.find((a) => a.id === targetAction)?.name ?? targetAction;
+
+  return {
+    ...state,
+    weeklyStationedCrew: nextStationed,
+    weeklyReassignUsed: true,
+    log: [
+      {
+        week: state.week,
+        tag: 'CREW',
+        text: `調派 ${member.name} 本週支援「${actionName}」`,
+      },
+      ...state.log,
+    ],
+  };
+}
+
+export function triggerCrewOverdrive(
+  state: GameState,
+  crewId: string
+): GameState {
+  const member = state.crew.find((c) => c.id === crewId);
+  if (!member) return state;
+  const bond = state.crewBonds?.[crewId] ?? 0;
+  if (bond < 100) return state;
+  if ((state.crewOverdriveUsedIds ?? []).includes(crewId)) return state;
+  const overdrive = CREW_OVERDRIVES[crewId];
+  if (!overdrive) return state;
+
+  const { next, deltaSummary } = applyEffectDelta(state, overdrive.delta);
+  return {
+    ...next,
+    crewOverdriveUsedIds: [...(next.crewOverdriveUsedIds ?? []), crewId],
+    log: [
+      {
+        week: state.week,
+        tag: 'OVERDRIVE',
+        text: `${member.name} 發動王牌技「${overdrive.title}」：${overdrive.effectText}（${deltaSummary}）`,
+      },
+      ...next.log,
+    ],
+  };
+}
+
+export function updateCarLivery(
+  state: GameState,
+  patch: Partial<LiveryConfig>
+): GameState {
+  const prev = state.livery ?? DEFAULT_LIVERY;
+  const nextNumber =
+    patch.racingNumber !== undefined
+      ? normalizeRacingNumber(patch.racingNumber)
+      : prev.racingNumber;
+  return {
+    ...state,
+    livery: {
+      ...prev,
+      ...patch,
+      racingNumber: nextNumber,
+    },
+  };
+}
+
+export function updateCarTuning(
+  state: GameState,
+  patch: Partial<CarTuning>
+): GameState {
+  const prev = state.tuning ?? DEFAULT_TUNING;
+  const nextNose = round1(clamp(patch.noseLength ?? prev.noseLength, -2, 2));
+  const nextWing = round1(clamp(patch.wingAngle ?? prev.wingAngle, -2, 2));
+  const nextBallast = round1(
+    clamp(patch.ballastShift ?? prev.ballastShift, -1.5, 2.5)
+  );
+  const base =
+    state.baseCarWeight ?? round1(state.carWeight - prev.ballastShift);
+  const nextWeight = round1(Math.max(46.0, base + nextBallast));
+
+  return {
+    ...state,
+    tuning: {
+      noseLength: nextNose,
+      wingAngle: nextWing,
+      ballastShift: nextBallast,
+    },
+    baseCarWeight: base,
+    carWeight: nextWeight,
+  };
+}
+
+export function canSignSponsor(
+  state: GameState,
+  contractId: string
+): { ok: boolean; reason?: string } {
+  const def = SPONSOR_CONTRACTS.find((c) => c.id === contractId);
+  if (!def) {
+    return { ok: false, reason: '找不到贊助合約' };
+  }
+  if ((state.activeSponsors ?? []).some((s) => s.contractId === contractId)) {
+    return { ok: false, reason: '已簽署此合約' };
+  }
+  if ((state.completedSponsorIds ?? []).includes(contractId)) {
+    return { ok: false, reason: '已完成此合約' };
+  }
+  const activeCount = (state.activeSponsors ?? []).filter(
+    (s) => s.status === 'active'
+  ).length;
+  if (activeCount >= 2) {
+    return { ok: false, reason: '最多同時履約 2 份合約' };
+  }
+  if (state.week < def.minWeek) {
+    return { ok: false, reason: `第 ${def.minWeek} 週起開放簽約` };
+  }
+  if (
+    def.goal.type === 'midseason_win' &&
+    (state.midSeasonDone || state.week >= 8)
+  ) {
+    return { ok: false, reason: '季中試跑賽已結束，無法再簽署此季中合約' };
+  }
+  if (state.stats.presentation < def.minPresentation) {
+    return {
+      ok: false,
+      reason: `需簡報推廣 >= ${def.minPresentation}`,
+    };
+  }
+  return { ok: true };
+}
+
+export function signSponsorContract(
+  state: GameState,
+  contractId: string
+): GameState {
+  const check = canSignSponsor(state, contractId);
+  if (!check.ok) return state;
+  const def = SPONSOR_CONTRACTS.find((c) => c.id === contractId);
+  if (!def) return state;
+
+  const deadlineWeek = state.week + def.durationWeeks;
+  const nextContract: ActiveSponsorContract = {
+    contractId: def.id,
+    signedWeek: state.week,
+    deadlineWeek,
+    status: 'active',
+  };
+
+  return {
+    ...state,
+    budget: state.budget + def.upfrontBonus,
+    activeSponsors: [...(state.activeSponsors ?? []), nextContract],
+    log: [
+      {
+        week: state.week,
+        tag: 'SPONSOR',
+        text: `簽署「${def.name}」贊助合約（預付 +HK$${def.upfrontBonus.toLocaleString()}，期限第 ${deadlineWeek} 週）`,
+      },
+      ...state.log,
+    ],
+  };
+}
+
+function isSponsorGoalMet(
+  state: GameState,
+  def: SponsorContractDef,
+  contract: ActiveSponsorContract,
+  trigger: 'weekly' | 'raceday' | 'season_end',
+  raceResult?: RaceResult
+): 'met' | 'failed' | 'pending' {
+  const { goal } = def;
+  if (goal.type === 'stat_min') {
+    const val = goal.statKey ? state.stats[goal.statKey] : 0;
+    if (val >= (goal.minVal ?? 0)) return 'met';
+    return trigger === 'season_end' || state.week > contract.deadlineWeek
+      ? 'failed'
+      : 'pending';
+  }
+  if (goal.type === 'car_version') {
+    const met =
+      goal.minVersion === 'V.3'
+        ? state.carVersion === 'V.3'
+        : state.carVersion === 'V.2' || state.carVersion === 'V.3';
+    if (met) return 'met';
+    return trigger === 'season_end' || state.week > contract.deadlineWeek
+      ? 'failed'
+      : 'pending';
+  }
+  if (goal.type === 'weight_safe') {
+    const safe = state.carWeight >= 50.0 && state.carWeight <= 60.0;
+    if (!safe) return 'failed';
+    if (trigger === 'season_end' || state.week >= contract.deadlineWeek) {
+      return 'met';
+    }
+    return 'pending';
+  }
+  if (goal.type === 'midseason_win') {
+    if (state.midSeasonWon) return 'met';
+    if (state.midSeasonDone && !state.midSeasonWon) return 'failed';
+    return trigger === 'season_end' || state.week > contract.deadlineWeek
+      ? 'failed'
+      : 'pending';
+  }
+  if (goal.type === 'rank_max') {
+    const maxRank = goal.maxRank ?? 3;
+    if (trigger === 'raceday' && raceResult) {
+      return raceResult.rank <= maxRank ? 'met' : 'failed';
+    }
+    if (trigger === 'season_end') {
+      const results = [state.regionalResult, state.worldResult].filter(
+        (r): r is RaceResult => r !== null
+      );
+      return results.some((r) => r.rank <= maxRank) ? 'met' : 'failed';
+    }
+    return 'pending';
+  }
+  return 'pending';
+}
+
+export function evaluateActiveSponsors(
+  state: GameState,
+  trigger: 'weekly' | 'raceday' | 'season_end',
+  raceResult?: RaceResult
+): {
+  nextState: GameState;
+  events: Array<{
+    contractId: string;
+    name: string;
+    status: 'completed' | 'failed';
+    cashDelta: number;
+  }>;
+} {
+  const activeList = state.activeSponsors ?? [];
+  if (activeList.length === 0) {
+    return { nextState: state, events: [] };
+  }
+
+  let budget = state.budget;
+  const completedIds = new Set(state.completedSponsorIds ?? []);
+  const logs = [...state.log];
+  const events: Array<{
+    contractId: string;
+    name: string;
+    status: 'completed' | 'failed';
+    cashDelta: number;
+  }> = [];
+
+  const nextContracts: ActiveSponsorContract[] = activeList.map((contract) => {
+    if (contract.status !== 'active') return contract;
+    const def = SPONSOR_CONTRACTS.find((c) => c.id === contract.contractId);
+    if (!def) return contract;
+    if (trigger === 'weekly' && def.goal.type === 'rank_max') {
+      return contract;
+    }
+
+    const outcome = isSponsorGoalMet(state, def, contract, trigger, raceResult);
+    if (outcome === 'met') {
+      budget += def.completionPayout;
+      completedIds.add(def.id);
+      events.push({
+        contractId: def.id,
+        name: def.name,
+        status: 'completed',
+        cashDelta: def.completionPayout,
+      });
+      logs.unshift({
+        week: state.week,
+        tag: 'SPONSOR',
+        text: `贊助合約「${def.name}」履約完成！獲發尾款 +HK$${def.completionPayout.toLocaleString()}`,
+      });
+      return { ...contract, status: 'completed' };
+    }
+    if (outcome === 'failed') {
+      budget -= def.failurePenalty;
+      events.push({
+        contractId: def.id,
+        name: def.name,
+        status: 'failed',
+        cashDelta: -def.failurePenalty,
+      });
+      logs.unshift({
+        week: state.week,
+        tag: 'SPONSOR',
+        text: `贊助合約「${def.name}」未能履約，扣除違約金 -HK$${def.failurePenalty.toLocaleString()}`,
+      });
+      return { ...contract, status: 'failed' };
+    }
+    return contract;
+  });
+
+  if (events.length === 0) {
+    return { nextState: state, events: [] };
+  }
+
+  return {
+    nextState: {
+      ...state,
+      budget,
+      activeSponsors: nextContracts,
+      completedSponsorIds: Array.from(completedIds),
+      log: logs,
+    },
+    events,
+  };
 }
 
 export function getCrewMood(state: GameState, member: CrewMember): CrewMood {
@@ -883,7 +1248,10 @@ export function unlockAndEquipPart(
     [nextPart.slot]: nextPart.id,
   };
   const nextVersion = computeCarVersion(nextEquipped);
-  const nextWeight = round1(Math.max(46.0, state.carWeight + weightShift));
+  const ballast = state.tuning?.ballastShift ?? 0;
+  const prevBase = state.baseCarWeight ?? round1(state.carWeight - ballast);
+  const nextBase = round1(prevBase + weightShift);
+  const nextWeight = round1(Math.max(46.0, nextBase + ballast));
   const nextBudget = alreadyUnlocked ? state.budget : state.budget - check.cost;
   const nextUnlocked = alreadyUnlocked
     ? state.unlockedPartIds
@@ -893,6 +1261,7 @@ export function unlockAndEquipPart(
     ...state,
     budget: nextBudget,
     carWeight: nextWeight,
+    baseCarWeight: nextBase,
     equippedParts: nextEquipped,
     unlockedPartIds: nextUnlocked,
     carVersion: nextVersion,
@@ -998,9 +1367,18 @@ export function createInitialState(
     budget,
     stamina,
     carWeight,
+    baseCarWeight: undefined,
     equippedParts: { ...DEFAULT_EQUIPPED_PARTS },
     unlockedPartIds: Object.values(DEFAULT_EQUIPPED_PARTS),
     carVersion: 'V.1',
+    livery: { ...DEFAULT_LIVERY },
+    tuning: { ...DEFAULT_TUNING },
+    crewBonds: Object.fromEntries(crew.map((c) => [c.id, 0])),
+    crewOverdriveUsedIds: [],
+    weeklyReassignUsed: false,
+    activeSponsors: [],
+    completedSponsorIds: [],
+    usedComboIds: [],
     midSeasonDone: false,
     midSeasonWon: false,
     selectedTalents,
@@ -1115,8 +1493,12 @@ export function applyEffectDelta(state: GameState, delta: EffectDelta): {
   }
 
   let carWeight = state.carWeight;
+  let baseCarWeight = state.baseCarWeight;
   if (delta.carWeight) {
-    carWeight = round1(Math.max(46.0, carWeight + delta.carWeight));
+    const ballast = state.tuning?.ballastShift ?? 0;
+    const base = baseCarWeight ?? round1(carWeight - ballast);
+    baseCarWeight = round1(base + delta.carWeight);
+    carWeight = round1(Math.max(46.0, baseCarWeight + ballast));
     parts.push(`車重 ${delta.carWeight > 0 ? `+${delta.carWeight.toFixed(1)}g` : `${delta.carWeight.toFixed(1)}g`}`);
   }
 
@@ -1134,6 +1516,7 @@ export function applyEffectDelta(state: GameState, delta: EffectDelta): {
       budget,
       stamina,
       carWeight,
+      baseCarWeight,
       flags,
     },
     deltaSummary: parts.join(' / ') || '無數值變動',
@@ -1233,7 +1616,12 @@ export function executeWeeklyActionsDetailed(
       current.stats.aero = clamp(current.stats.aero + aeroGain, 0, 100);
       const prevW = current.carWeight;
       const trimAmt = Math.max(0.3, 0.6 - crewMods.aeroWeightTrimOffset);
-      current.carWeight = round1(Math.max(46.5, current.carWeight - trimAmt));
+      const ballast = current.tuning?.ballastShift ?? 0;
+      const base = current.baseCarWeight ?? round1(current.carWeight - ballast);
+      const nextBase =
+        base <= 46.5 ? base : round1(Math.max(46.5, base - trimAmt));
+      current.baseCarWeight = nextBase;
+      current.carWeight = round1(Math.max(46.0, nextBase + ballast));
       const wDiff = round1(current.carWeight - prevW);
       deltas.push({ label: `氣動 +${aeroGain}`, tone: 'up' });
       if (wDiff !== 0) deltas.push({ label: `車重 ${wDiff.toFixed(1)}g`, tone: 'neutral' });
@@ -1269,11 +1657,17 @@ export function executeWeeklyActionsDetailed(
       deltas.push({ label: `製造 +${mfgGain}`, tone: 'up' });
       deltas.push({ label: `氣動 +${aeroGain}`, tone: 'up' });
       if (current.carWeight < 50.2) {
+        const ballast = current.tuning?.ballastShift ?? 0;
         current.carWeight = 50.5;
+        current.baseCarWeight = round1(50.5 - ballast);
         deltas.push({ label: '補配重至 50.5g', tone: 'up' });
         weekNotes.push(`跑道實測(合規+${compGain}, 補配重至50.5g)`);
       } else if (current.carWeight > 52.5) {
-        current.carWeight = round1(current.carWeight - 0.5);
+        const ballast = current.tuning?.ballastShift ?? 0;
+        const base = current.baseCarWeight ?? round1(current.carWeight - ballast);
+        const nextBase = round1(base - 0.5);
+        current.baseCarWeight = nextBase;
+        current.carWeight = round1(Math.max(46.0, nextBase + ballast));
         deltas.push({ label: `減重至 ${current.carWeight.toFixed(1)}g`, tone: 'neutral' });
         weekNotes.push(`跑道實測(合規+${compGain}, 減重至${current.carWeight}g)`);
       } else {
@@ -1385,6 +1779,85 @@ export function executeWeeklyActionsDetailed(
     text: weekNotes.join(' ＋ '),
   });
 
+  // Apply v5.0 Dual-Card Combo bonus
+  const comboTriggered = findCardCombo(actions);
+  if (comboTriggered) {
+    const b = comboTriggered.bonus;
+    if (b.stats) {
+      for (const k of Object.keys(b.stats) as StatKey[]) {
+        const d = b.stats[k] ?? 0;
+        if (d !== 0) {
+          current.stats[k] = clamp(current.stats[k] + d, 0, 100);
+        }
+      }
+    }
+    if (b.budget) current.budget += b.budget;
+    if (b.stamina) current.stamina = clamp(current.stamina + b.stamina, 0, 100);
+    if (b.carWeight) {
+      const ballast = current.tuning?.ballastShift ?? 0;
+      const base = current.baseCarWeight ?? round1(current.carWeight - ballast);
+      const nextBase = round1(base + b.carWeight);
+      current.baseCarWeight = nextBase;
+      current.carWeight = round1(Math.max(46.0, nextBase + ballast));
+    }
+    const prevComboIds = current.usedComboIds ?? [];
+    if (!prevComboIds.includes(comboTriggered.id)) {
+      current.usedComboIds = [...prevComboIds, comboTriggered.id];
+    }
+    current.log.unshift({
+      week: current.week,
+      tag: 'COMBO',
+      text: `觸發雙卡連招「${comboTriggered.name}」：${comboTriggered.badgeText}`,
+    });
+  }
+
+  // Update v5.0 Crew Bonds (+16 stationed specialist / +12 stationed / +6 fallback + combo bondAll)
+  const nextBonds: Record<string, number> = { ...(current.crewBonds ?? {}) };
+  const bondAll = comboTriggered?.bonus.bondAll ?? 0;
+  const rawBondAdd: Record<string, number> = {};
+  for (const m of current.crew) {
+    rawBondAdd[m.id] = bondAll;
+  }
+  for (const step of steps) {
+    const stationedHere = current.weeklyStationedCrew[step.actionId] ?? [];
+    for (const cid of step.assignedCrewIds) {
+      const member = current.crew.find((c) => c.id === cid);
+      if (!member) continue;
+      const isStationed = stationedHere.includes(cid);
+      const gainAmt = isStationed
+        ? member.favAction === step.actionId
+          ? 16
+          : 12
+        : 6;
+      rawBondAdd[cid] = (rawBondAdd[cid] ?? 0) + gainAmt;
+    }
+  }
+  const bondDeltas: NonNullable<WeeklyExecutionReport['bondDeltas']> = [];
+  for (const m of current.crew) {
+    const prevBond = clamp(nextBonds[m.id] ?? 0, 0, 100);
+    const add = rawBondAdd[m.id] ?? 0;
+    const newBond = clamp(prevBond + add, 0, 100);
+    nextBonds[m.id] = newBond;
+    const actualDelta = newBond - prevBond;
+    if (actualDelta > 0) {
+      const prevLv = getCrewBondLevel(prevBond);
+      const newLv = getCrewBondLevel(newBond);
+      bondDeltas.push({
+        crewId: m.id,
+        crewName: m.name,
+        delta: actualDelta,
+        newBond,
+        ...(newLv > prevLv ? { leveledUpTo: newLv as 2 | 3 } : {}),
+      });
+    }
+  }
+  current.crewBonds = nextBonds;
+
+  // Evaluate v5.0 Sponsor Contracts on weekly completion
+  const sponsorEval = evaluateActiveSponsors(current, 'weekly');
+  current = sponsorEval.nextState;
+  const sponsorEvents = sponsorEval.events;
+
   let nextState: GameState;
   const milestone = findMilestoneForWeek(current);
   if (milestone) {
@@ -1425,6 +1898,9 @@ export function executeWeeklyActionsDetailed(
     steps,
     nextState,
     nextLabel,
+    comboTriggered,
+    bondDeltas,
+    sponsorEvents,
   };
 }
 
@@ -1601,6 +2077,7 @@ export function advanceWeekAfterEvents(state: GameState): GameState {
       phase: 'midseason',
       apRemaining: 0,
       selectedActions: [],
+      weeklyReassignUsed: false,
       log: [
         {
           week: 8,
@@ -1620,6 +2097,7 @@ export function advanceWeekAfterEvents(state: GameState): GameState {
       phase: 'raceday',
       apRemaining: 0,
       selectedActions: [],
+      weeklyReassignUsed: false,
       log: [
         {
           week: nextWeek,
@@ -1640,6 +2118,7 @@ export function advanceWeekAfterEvents(state: GameState): GameState {
     phase: 'weekly',
     apRemaining: 2,
     selectedActions: [],
+    weeklyReassignUsed: false,
     weeklyStationedCrew: rollWeeklyStationedCrew(state.crew),
   };
 }
@@ -1656,6 +2135,7 @@ export function finishMidSeasonRace(
     phase: 'weekly',
     apRemaining: 2,
     selectedActions: [],
+    weeklyReassignUsed: false,
     weeklyStationedCrew: rollWeeklyStationedCrew(state.crew),
     midSeasonDone: true,
     midSeasonWon: won,
@@ -1719,8 +2199,14 @@ export function evaluateScrutineering(state: GameState): ScrutineeringCheck[] {
   }
 
   // 2. Exclusion zones & wheelbase
+  const tuning = state.tuning ?? DEFAULT_TUNING;
   const hasExtremeFlag = state.flags.includes('aero_extreme_thin');
-  const zoneThreshold = hasExtremeFlag ? 54 : 42;
+  const tuningMarginAdd =
+    (tuning.noseLength > 0 ? Math.round(tuning.noseLength * 4) : 0) +
+    (Math.abs(tuning.wingAngle) > 1
+      ? Math.round((Math.abs(tuning.wingAngle) - 1) * 4)
+      : 0);
+  const zoneThreshold = (hasExtremeFlag ? 54 : 42) + tuningMarginAdd;
   if (effectiveCompliance >= zoneThreshold) {
     checks.push({
       id: 'exclusion',
@@ -1809,8 +2295,14 @@ export function calculateTrackTime(
   const mods = getTalentModifiers(state.selectedTalents);
   const crewMods = getCrewModifiers(state.crew);
   const partBonus = getPartStatsSummary(state.equippedParts);
+  const overdriveReflex = state.flags.includes('marcus_overdrive_reflex')
+    ? -0.012
+    : 0;
   const effectiveReaction = round3(
-    Math.max(0.095, reactionTime + mods.reactionOffset + crewMods.reactionOffset)
+    Math.max(
+      0.083,
+      reactionTime + mods.reactionOffset + crewMods.reactionOffset + overdriveReflex
+    )
   );
 
   const effectiveAero = clamp(state.stats.aero + partBonus.aeroBonus, 0, 130);
@@ -1825,7 +2317,13 @@ export function calculateTrackTime(
       ? Math.max(0, state.carWeight - 50.5) * 0.011
       : (50.0 - state.carWeight) * 0.02 + 0.025;
 
-  const baseCarTime = 1.24 - perf * 0.31 + weightPenalty;
+  const tuning = state.tuning ?? DEFAULT_TUNING;
+  const noseTimeDelta = -tuning.noseLength * 0.0045;
+  const wingTimeDelta =
+    tuning.wingAngle * 0.004 + Math.max(0, -tuning.wingAngle - 1.0) * 0.006;
+
+  const baseCarTime =
+    1.24 - perf * 0.31 + weightPenalty + noseTimeDelta + wingTimeDelta;
   const trackTime = round3(clamp(baseCarTime, 0.815, 1.48));
   const jumpPenalty = jumpStart ? 0.25 : 0;
   const combinedTime = round3(trackTime + effectiveReaction + jumpPenalty);
@@ -1837,22 +2335,14 @@ export function estimateTrackTime(state: GameState): number {
   return calculateTrackTime(state, 0.175, false).combinedTime;
 }
 
-const REGIONAL_RIVALS = [
-  'Apex Dynamics HK',
-  'Bauhinia Velocity',
-  'Macau Turbo Works',
-  'Kowloon Aero Lab',
+const REGIONAL_FIELD_RIVALS = [
   'Harbour Slipstream',
   'Lion Rock GP',
   'Victoria Peak Racing',
 ];
 
-const WORLD_RIVALS = [
-  'Bavaria Hyperion (GER)',
-  'Southern Cross Aero (AUS)',
-  'Silverstone Apex (GBR)',
+const WORLD_FIELD_RIVALS = [
   'Marina Bay Mach (SGP)',
-  'Osaka Windtunnel (JPN)',
   'Velocity Nord (SWE)',
   'Lone Star Thrust (USA)',
 ];
@@ -1906,26 +2396,35 @@ export function calculateCompetitionScores(
     trackScore + portfolioScore + enterpriseScore + verbalScore - totalPenalty
   );
 
-  const rivalNames = isWorldFinals ? WORLD_RIVALS : REGIONAL_RIVALS;
-  const diffOffset = state.difficulty === 'hard' ? 20 : state.difficulty === 'easy' ? -15 : 0;
+  const coreDefs = isWorldFinals ? WORLD_RIVAL_DEFS : REGIONAL_RIVAL_DEFS;
+  const stageEndWeek = isWorldFinals ? 8 : 16;
+  const fieldRivalNames = isWorldFinals
+    ? WORLD_FIELD_RIVALS
+    : REGIONAL_FIELD_RIVALS;
+  const diffOffset =
+    state.difficulty === 'hard' ? 20 : state.difficulty === 'easy' ? -15 : 0;
   const tierFloor = (isWorldFinals ? 660 : 535) + diffOffset;
   const tierSpan = isWorldFinals ? 265 : 295;
 
-  const leaderboard: CompetitorScore[] = rivalNames.map((name, idx) => {
-    const skill = 0.22 + (idx / (rivalNames.length - 1)) * 0.74;
-    const jitter = (Math.random() - 0.5) * 34;
-    const rTotal = Math.round(clamp(tierFloor + skill * tierSpan + jitter, 420, 965));
-    const rTime = round3(
+  const coreCompetitors: CompetitorScore[] = coreDefs.map((rival, idx) => {
+    const timeJitter = (Math.random() - 0.5) * 0.016;
+    const scoreJitter = (Math.random() - 0.5) * 16;
+    const rTime = Math.max(
+      0.88,
+      round3(rival.baseTime - rival.weeklyTimeGain * stageEndWeek + timeJitter)
+    );
+    const rTotal = Math.round(
       clamp(
-        (isWorldFinals ? 1.32 : 1.42) -
-          skill * (isWorldFinals ? 0.35 : 0.34) +
-          (Math.random() - 0.5) * 0.04,
-        0.955,
-        1.52
+        rival.baseScore +
+          rival.weeklyScoreGain * stageEndWeek +
+          diffOffset +
+          scoreJitter,
+        420,
+        975
       )
     );
     return {
-      teamName: name,
+      teamName: rival.name,
       isPlayer: false,
       trackTime: rTime,
       totalScore: rTotal,
@@ -1936,6 +2435,42 @@ export function calculateCompetitionScores(
       penalty: idx % 3 === 0 ? 10 : 0,
     };
   });
+
+  const fieldCompetitors: CompetitorScore[] = fieldRivalNames.map(
+    (name, idx) => {
+      const skill =
+        0.22 + (idx / Math.max(1, fieldRivalNames.length - 1)) * 0.42;
+      const jitter = (Math.random() - 0.5) * 30;
+      const rTotal = Math.round(
+        clamp(tierFloor + skill * tierSpan + jitter, 420, 940)
+      );
+      const rTime = round3(
+        clamp(
+          (isWorldFinals ? 1.32 : 1.42) -
+            skill * (isWorldFinals ? 0.32 : 0.31) +
+            (Math.random() - 0.5) * 0.04,
+          0.955,
+          1.52
+        )
+      );
+      return {
+        teamName: name,
+        isPlayer: false,
+        trackTime: rTime,
+        totalScore: rTotal,
+        trackScore: Math.round(rTotal * 0.32),
+        portfolioScore: Math.round(rTotal * 0.26),
+        enterpriseScore: Math.round(rTotal * 0.22),
+        verbalScore: Math.round(rTotal * 0.2),
+        penalty: idx % 2 === 0 ? 10 : 0,
+      };
+    }
+  );
+
+  const leaderboard: CompetitorScore[] = [
+    ...coreCompetitors,
+    ...fieldCompetitors,
+  ];
 
   leaderboard.push({
     teamName: state.teamName,
@@ -2010,6 +2545,7 @@ export function transitionToWorldFinals(state: GameState): GameState {
     phase: 'weekly',
     apRemaining: 2,
     selectedActions: [],
+    weeklyReassignUsed: false,
     weeklyStationedCrew: rollWeeklyStationedCrew(state.crew),
     budget: state.budget + 4500,
     stamina: clamp(state.stamina + 30, 0, 100),
@@ -2164,6 +2700,43 @@ export function evaluateNewAchievements(
   }
   if (results.some((r) => r.totalScore >= 900)) {
     candidates.push('ach_perfectionist_900');
+  }
+  if ((state.usedComboIds?.length ?? 0) >= 1) {
+    candidates.push('ach_first_combo');
+  }
+  if ((state.usedComboIds?.length ?? 0) >= 4) {
+    candidates.push('ach_combo_master');
+  }
+  if ((state.crewOverdriveUsedIds?.length ?? 0) >= 1) {
+    candidates.push('ach_crew_overdrive');
+  }
+  if ((state.completedSponsorIds?.length ?? 0) >= 2) {
+    candidates.push('ach_sponsor_duo');
+  }
+  if (
+    state.livery &&
+    (state.livery.primaryColor !== DEFAULT_LIVERY.primaryColor ||
+      state.livery.accentColor !== DEFAULT_LIVERY.accentColor ||
+      state.livery.pattern !== DEFAULT_LIVERY.pattern ||
+      state.livery.racingNumber !== DEFAULT_LIVERY.racingNumber)
+  ) {
+    candidates.push('ach_custom_livery');
+  }
+  if (state.stats.aero >= 75) {
+    candidates.push('ach_aero_75');
+  }
+  if (
+    state.tuning &&
+    (state.tuning.noseLength !== 0 ||
+      state.tuning.wingAngle !== 0 ||
+      state.tuning.ballastShift !== 0)
+  ) {
+    candidates.push('ach_precision_tuner');
+  }
+  if (
+    Object.values(state.crewBonds ?? {}).filter((bond) => bond >= 50).length >= 3
+  ) {
+    candidates.push('ach_bond_team');
   }
 
   return candidates.filter((id) => !alreadyUnlocked.includes(id));

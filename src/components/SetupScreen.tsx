@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DIFFICULTY_LEVELS } from '../data/achievements.ts';
 import { CREW_CANDIDATES } from '../data/crew.ts';
 import { TALENTS } from '../data/talents.ts';
-import { drawTalents, STAT_LABELS } from '../engine/simulation.ts';
+import { drawTalents, estimateTrackTime, STAT_LABELS } from '../engine/simulation.ts';
 import { sound } from '../engine/sound.ts';
 import {
   CarProfileGraphic,
@@ -11,6 +11,7 @@ import {
   UiIcon,
 } from './Graphics.tsx';
 import type {
+  ActiveRunSave,
   ChallengeFlags,
   CrewMember,
   DifficultyLevel,
@@ -31,6 +32,9 @@ interface SetupScreenProps {
     challenges: ChallengeFlags,
     selectedCrew: CrewMember[]
   ) => void;
+  activeSave?: ActiveRunSave | null;
+  onResumeSave?: () => void;
+  onDiscardSave?: () => void;
 }
 
 const STAT_KEYS: StatKey[] = [
@@ -61,7 +65,13 @@ const TOTAL_POOL = 20;
 
 type SetupStep = 1 | 2 | 3 | 4;
 
-export function SetupScreen({ onStart }: SetupScreenProps) {
+export function SetupScreen({
+  onStart,
+  activeSave = null,
+  onResumeSave,
+  onDiscardSave,
+}: SetupScreenProps) {
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [step, setStep] = useState<SetupStep>(1);
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('normal');
   const [challenges, setChallenges] = useState<ChallengeFlags>({
@@ -222,8 +232,92 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
     selectedCrew.reduce((s, c) => s + (c.effects.budget ?? 0), 0) +
     selectedTalents.reduce((s, t) => s + (t.effects.budget ?? 0), 0);
 
+  const savedGame = activeSave?.gameState ?? null;
+  const savedEstTime = savedGame ? estimateTrackTime(savedGame) : null;
+
   return (
     <div className="setup-grid setup-with-sticky">
+      {savedGame && (
+        <div
+          className="resume-season-card panel"
+          style={{
+            background: '#fff3d6',
+            borderColor: 'var(--ink)',
+            boxShadow: '0 5px 0 var(--card-brass)',
+            marginBottom: 0,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <span className="tag tag-gold">自動存檔偵測</span>
+              <strong style={{ fontSize: 16 }}>{savedGame.teamName}</strong>
+              <span className="version-sticker">{savedGame.carVersion}</span>
+            </div>
+            <div className="tabular" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 13, fontWeight: 700, color: 'var(--ink-muted)' }}>
+              <span>進度：第 {savedGame.week} / {savedGame.maxWeek} 週</span>
+              <span>經費：HK${savedGame.budget.toLocaleString()}</span>
+              <span>預估 20m：{savedEstTime !== null ? `${savedEstTime.toFixed(3)}s` : '--.--s'}</span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                onResumeSave?.();
+              }}
+            >
+              繼續上次賽季
+            </button>
+
+            {!confirmDiscard ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  sound.play('click');
+                  setConfirmDiscard(true);
+                }}
+              >
+                放棄舊檔重新開局
+              </button>
+            ) : (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--danger)' }}>
+                  確定清除存檔？
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() => {
+                    setConfirmDiscard(false);
+                    onDiscardSave?.();
+                  }}
+                >
+                  確認清除
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    sound.play('click');
+                    setConfirmDiscard(false);
+                  }}
+                >
+                  取消
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Stepper Navigation */}
       <div className="setup-stepper" role="tablist" aria-label="開局建隊步驟">
         {[

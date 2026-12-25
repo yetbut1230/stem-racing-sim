@@ -24,6 +24,22 @@ interface RaceDayScreenProps {
 type RaceStage = 'scrutineering' | 'launch' | 'knockout' | 'qa' | 'results';
 type LaunchPhase = 'idle' | 'countdown' | 'go' | 'running' | 'done';
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function computeInstantSpeedMs(trackTimeSec: number, progress: number): number {
+  const avgSpeed = 20 / Math.max(0.5, trackTimeSec);
+  if (progress <= 0) return 0;
+  if (progress < 0.72) {
+    const t = progress / 0.72;
+    return avgSpeed * (0.45 + 0.79 * Math.sin((t * Math.PI) / 2));
+  }
+  const coastT = (progress - 0.72) / 0.28;
+  return avgSpeed * (1.24 - 0.14 * coastT);
+}
+
 export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
   const isWorldFinals = state.week >= 24;
   const stageTitle = isWorldFinals
@@ -57,6 +73,7 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
   const [reactionTime, setReactionTime] = useState<number>(0);
   const [jumpStart, setJumpStart] = useState(false);
   const [carProgress, setCarProgress] = useState(0);
+  const [launchSpeedMs, setLaunchSpeedMs] = useState(0);
   const [shutterFlash, setShutterFlash] = useState(false);
   const [trackStats, setTrackStats] = useState<{
     trackTime: number;
@@ -85,7 +102,27 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
       setTrackStats(computed);
       setLaunchPhase('running');
       setCarProgress(0);
+      setLaunchSpeedMs(0);
       sound.play('launch');
+
+      const finishLaunch = () => {
+        setCarProgress(1);
+        setLaunchSpeedMs(20 / Math.max(0.5, computed.trackTime));
+        setLaunchPhase('done');
+        sound.play('shutter');
+        sound.play('success');
+        if (!prefersReducedMotion()) {
+          setShutterFlash(true);
+          const flashT = window.setTimeout(() => setShutterFlash(false), 320);
+          timersRef.current.push(flashT);
+        }
+      };
+
+      if (prefersReducedMotion()) {
+        const t = window.setTimeout(finishLaunch, 120);
+        timersRef.current.push(t);
+        return;
+      }
 
       const durationMs = Math.max(650, computed.trackTime * 950);
       const startTs = performance.now();
@@ -95,13 +132,11 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
         const p = Math.min(1, elapsed / durationMs);
         const eased = 1 - Math.pow(1 - p, 1.85);
         setCarProgress(eased);
+        setLaunchSpeedMs(computeInstantSpeedMs(computed.trackTime, eased));
         if (p < 1) {
           rafRef.current = window.requestAnimationFrame(step);
         } else {
-          setShutterFlash(true);
-          window.setTimeout(() => setShutterFlash(false), 320);
-          setLaunchPhase('done');
-          sound.play('success');
+          finishLaunch();
         }
       };
 
@@ -116,6 +151,7 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
     setReactionTime(0);
     setTrackStats(null);
     setCarProgress(0);
+    setLaunchSpeedMs(0);
     setLitLights(0);
     setLaunchPhase('countdown');
 
@@ -176,12 +212,16 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
   const [koRunning, setKoRunning] = useState(false);
   const [koPlayerProg, setKoPlayerProg] = useState(0);
   const [koOppProg, setKoOppProg] = useState(0);
+  const [koSpeedMs, setKoSpeedMs] = useState(0);
+  const [koLiveGapSec, setKoLiveGapSec] = useState(0);
   const [koRounds, setKoRounds] = useState<KnockoutRoundResult[]>([]);
   const koRafRef = useRef<number | null>(null);
+  const koTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (koRafRef.current !== null) window.cancelAnimationFrame(koRafRef.current);
+      if (koTimerRef.current !== null) window.clearTimeout(koTimerRef.current);
     };
   }, []);
 
@@ -190,6 +230,8 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
     setKoRunning(true);
     setKoPlayerProg(0);
     setKoOppProg(0);
+    setKoSpeedMs(0);
+    setKoLiveGapSec(0);
     sound.play('launch');
 
     const oppNames = isWorldFinals
@@ -214,6 +256,29 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
     const oTime = Number((baseOpp + (Math.random() - 0.5) * 0.035).toFixed(3));
     const won = pTime <= oTime;
 
+    const finishKnockoutRound = () => {
+      setKoPlayerProg(1);
+      setKoOppProg(1);
+      setKoSpeedMs(20 / Math.max(0.5, playerCalc.trackTime));
+      setKoLiveGapSec(pTime - oTime);
+      setKoRunning(false);
+      sound.play('shutter');
+      sound.play(won ? 'success' : 'fail');
+      if (!prefersReducedMotion()) {
+        setShutterFlash(true);
+        window.setTimeout(() => setShutterFlash(false), 300);
+      }
+      setKoRounds((prev) => [
+        ...prev,
+        { round: roundNum, opponentName, playerTime: pTime, opponentTime: oTime, won },
+      ]);
+    };
+
+    if (prefersReducedMotion()) {
+      koTimerRef.current = window.setTimeout(finishKnockoutRound, 120);
+      return;
+    }
+
     const maxMs = Math.max(pTime, oTime) * 1000;
     const start = performance.now();
 
@@ -221,21 +286,16 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
       const elapsed = now - start;
       const pp = Math.min(1, elapsed / (pTime * 1000));
       const op = Math.min(1, elapsed / (oTime * 1000));
-      setKoPlayerProg(1 - Math.pow(1 - pp, 1.8));
-      setKoOppProg(1 - Math.pow(1 - op, 1.8));
+      const easedP = 1 - Math.pow(1 - pp, 1.8);
+      const easedO = 1 - Math.pow(1 - op, 1.8);
+      setKoPlayerProg(easedP);
+      setKoOppProg(easedO);
+      setKoSpeedMs(computeInstantSpeedMs(playerCalc.trackTime, easedP));
+      setKoLiveGapSec((easedO - easedP) * Math.max(pTime, oTime));
       if (elapsed < maxMs) {
         koRafRef.current = window.requestAnimationFrame(step);
       } else {
-        setKoPlayerProg(1);
-        setKoOppProg(1);
-        setKoRunning(false);
-        setShutterFlash(true);
-        window.setTimeout(() => setShutterFlash(false), 300);
-        sound.play(won ? 'success' : 'fail');
-        setKoRounds((prev) => [
-          ...prev,
-          { round: roundNum, opponentName, playerTime: pTime, opponentTime: oTime, won },
-        ]);
+        finishKnockoutRound();
       }
     };
     koRafRef.current = window.requestAnimationFrame(step);
@@ -486,46 +546,145 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
               />
               <g transform={`translate(${30 + carProgress * 658}, 32)`}>
                 <SprintCarSvg
-                  bodyColor="#fbf6ec"
-                  accentColor="#e05328"
+                  bodyColor={state.livery?.primaryColor ?? '#fbf6ec'}
+                  accentColor={state.livery?.accentColor ?? '#e05328'}
+                  livery={state.livery}
                   running={launchPhase === 'running'}
+                  thrustActive={launchPhase === 'running' && carProgress < 0.72}
                 />
               </g>
             </svg>
           </div>
 
-          {launchPhase === 'done' && trackStats && (
-            <div
-              className="panel-muted"
-              style={{
-                marginTop: 14,
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 12,
-                borderColor: '#16324f',
-              }}
-            >
-              <div className="mono" style={{ fontSize: 13 }}>
-                反應時間 <strong>{trackStats.effectiveReaction.toFixed(3)}s</strong>
-                {' + '}車體跑時 <strong>{trackStats.trackTime.toFixed(3)}s</strong>
-                {jumpStart ? ' + 偷跑罰秒 0.250s' : ''}
-                {' = '}
-                <strong style={{ fontSize: 16 }}>
-                  總計 {trackStats.combinedTime.toFixed(3)}s
-                </strong>
+          {/* 4-cell live 20m sprint telemetry strip */}
+          <div className="sprint-telemetry-strip summary-grid-4" style={{ marginBottom: 12 }}>
+            <div className="telemetry-cell panel-muted">
+              <div className="resource-label">反應時間</div>
+              <div className="telemetry-val mono" style={{ fontSize: 16, fontWeight: 900 }}>
+                {(launchPhase === 'running' || launchPhase === 'done') && trackStats
+                  ? `${trackStats.effectiveReaction.toFixed(3)}s`
+                  : '--.---s'}
               </div>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  sound.play('click');
-                  setStage('knockout');
+              {jumpStart && (launchPhase === 'running' || launchPhase === 'done') && (
+                <div className="tabular" style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 800 }}>
+                  偷跑 +0.250s
+                </div>
+              )}
+            </div>
+            <div className="telemetry-cell panel-muted">
+              <div className="resource-label">推進距離</div>
+              <div className="telemetry-val mono" style={{ fontSize: 16, fontWeight: 900 }}>
+                {(carProgress * 20).toFixed(1)} m / 20.0 m
+              </div>
+            </div>
+            <div className="telemetry-cell panel-muted">
+              <div className="resource-label">即時車速</div>
+              <div className="telemetry-val mono" style={{ fontSize: 16, fontWeight: 900 }}>
+                {launchPhase === 'running'
+                  ? `${launchSpeedMs.toFixed(1)} m/s`
+                  : launchPhase === 'done' && trackStats
+                    ? `${(20 / Math.max(0.5, trackStats.trackTime)).toFixed(1)} m/s`
+                    : '0.0 m/s'}
+              </div>
+            </div>
+            <div className="telemetry-cell panel-muted">
+              <div className="resource-label">氣瓶推力狀態</div>
+              <div className="telemetry-val mono" style={{ fontSize: 14, fontWeight: 900 }}>
+                {launchPhase === 'running'
+                  ? carProgress < 0.72
+                    ? 'CO2 峰值推進'
+                    : '慣性滑行衝線'
+                  : launchPhase === 'done' && trackStats
+                    ? `完賽 ${trackStats.combinedTime.toFixed(3)}s`
+                    : 'CO2 氣瓶待機'}
+              </div>
+            </div>
+          </div>
+
+          {launchPhase === 'done' && trackStats && (
+            <div style={{ marginTop: 14 }}>
+              <div
+                className="photo-finish-card panel-muted"
+                style={{
+                  borderColor: 'var(--ink)',
+                  background: 'var(--card-ivory)',
+                  marginBottom: 12,
                 }}
               >
-                進入 1v1 雙車淘汰賽
-              </button>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    marginBottom: 8,
+                  }}
+                >
+                  <strong style={{ fontSize: 13.5 }}>
+                    終點線高速攝影判讀 (Photo-Finish · 20.000m)
+                  </strong>
+                  <span className={`tag ${trackStats.combinedTime < 1.0 ? 'tag-ok' : 'tag-gold'}`}>
+                    {trackStats.combinedTime < 1.0 ? 'SUB-1.0S FINISH' : 'OFFICIAL FINISH'}
+                  </span>
+                </div>
+                <svg
+                  viewBox="0 0 360 46"
+                  width="100%"
+                  height="46"
+                  aria-label="個人計時終點線高速攝影定格"
+                  style={{
+                    background: '#1d4a3f',
+                    borderRadius: 10,
+                    border: '2px solid #2a211b',
+                    display: 'block',
+                    marginBottom: 8,
+                  }}
+                >
+                  <line x1="298" y1="3" x2="298" y2="43" stroke="#ef4444" strokeWidth="2" strokeDasharray="3 2" />
+                  <text x="304" y="13" fontSize="9" fontWeight="800" fontFamily="Space Grotesk, sans-serif" fill="#fecaca">
+                    20.000m
+                  </text>
+                  <line x1="12" y1="32" x2="348" y2="32" stroke="#f5c84b" strokeWidth="1.6" />
+                  <g transform="translate(228, 11)">
+                    <SprintCarSvg
+                      bodyColor={state.livery?.primaryColor ?? '#fbf6ec'}
+                      accentColor={state.livery?.accentColor ?? '#e05328'}
+                      livery={state.livery}
+                      running={false}
+                    />
+                  </g>
+                </svg>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                  }}
+                >
+                  <div className="mono" style={{ fontSize: 13 }}>
+                    反應時間 <strong>{trackStats.effectiveReaction.toFixed(3)}s</strong>
+                    {' + '}車體跑時 <strong>{trackStats.trackTime.toFixed(3)}s</strong>
+                    {jumpStart ? ' + 偷跑罰秒 0.250s' : ''}
+                    {' = '}
+                    <strong style={{ fontSize: 16 }}>
+                      總計 {trackStats.combinedTime.toFixed(3)}s
+                    </strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      sound.play('click');
+                      setStage('knockout');
+                    }}
+                  >
+                    進入 1v1 雙車淘汰賽
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -596,9 +755,11 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
               <line x1="30" y1="47" x2="762" y2="47" stroke="#f5c84b" strokeWidth="2" />
               <g transform={`translate(${30 + koPlayerProg * 658}, 23)`}>
                 <SprintCarSvg
-                  bodyColor="#fbf6ec"
-                  accentColor="#e05328"
+                  bodyColor={state.livery?.primaryColor ?? '#fbf6ec'}
+                  accentColor={state.livery?.accentColor ?? '#e05328'}
+                  livery={state.livery}
                   running={koRunning}
+                  thrustActive={koRunning && koPlayerProg < 0.72}
                 />
               </g>
 
@@ -611,11 +772,153 @@ export function RaceDayScreen({ state, onFinishRaceDay }: RaceDayScreenProps) {
                   bodyColor="#dc2626"
                   accentColor="#f5c84b"
                   running={koRunning}
+                  thrustActive={koRunning && koOppProg < 0.72}
                   isRival
                 />
               </g>
             </svg>
           </div>
+
+          {/* 4-cell live 20m knockout telemetry strip */}
+          {(() => {
+            const latestKo = koRounds[koRounds.length - 1];
+            const koGapText = koRunning
+              ? `${koLiveGapSec <= 0 ? '領先' : '落後'} ${Math.abs(koLiveGapSec).toFixed(3)}s · ${
+                  koPlayerProg < 0.72 ? 'CO2 推進' : '慣性滑行'
+                }`
+              : latestKo
+                ? `${latestKo.won ? '領先' : '落後'} ${Math.abs(
+                    latestKo.playerTime - latestKo.opponentTime
+                  ).toFixed(3)}s`
+                : 'CO2 氣瓶待機';
+            return (
+              <div className="sprint-telemetry-strip summary-grid-4" style={{ marginBottom: 12 }}>
+                <div className="telemetry-cell panel-muted">
+                  <div className="resource-label">淘汰賽輪次</div>
+                  <div className="telemetry-val mono" style={{ fontSize: 16, fontWeight: 900 }}>
+                    第 {koRound} / 2 輪
+                  </div>
+                </div>
+                <div className="telemetry-cell panel-muted">
+                  <div className="resource-label">推進距離</div>
+                  <div className="telemetry-val mono" style={{ fontSize: 16, fontWeight: 900 }}>
+                    {(koPlayerProg * 20).toFixed(1)} m / 20.0 m
+                  </div>
+                </div>
+                <div className="telemetry-cell panel-muted">
+                  <div className="resource-label">即時車速</div>
+                  <div className="telemetry-val mono" style={{ fontSize: 16, fontWeight: 900 }}>
+                    {koRunning || koPlayerProg >= 1 ? `${koSpeedMs.toFixed(1)} m/s` : '0.0 m/s'}
+                  </div>
+                </div>
+                <div className="telemetry-cell panel-muted">
+                  <div className="resource-label">即時秒差與推力</div>
+                  <div
+                    className="telemetry-val mono"
+                    style={{
+                      fontSize: 14,
+                      fontWeight: 900,
+                      color:
+                        !koRunning && latestKo
+                          ? latestKo.won
+                            ? 'var(--ok)'
+                            : 'var(--danger)'
+                          : 'var(--ink)',
+                    }}
+                  >
+                    {koGapText}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {!koRunning && koRounds.length > 0 && (() => {
+            const latestKo = koRounds[koRounds.length - 1];
+            const koGap = latestKo.playerTime - latestKo.opponentTime;
+            const absKoGap = Math.abs(koGap);
+            const clampedGap = Math.max(-0.08, Math.min(0.08, koGap));
+            const pPhotoX = koGap <= 0 ? 228 : Math.max(150, 228 - clampedGap * 900);
+            const oPhotoX = koGap > 0 ? 228 : Math.max(150, 228 + clampedGap * 900);
+            const isClose = absKoGap < 0.035;
+            return (
+              <div
+                className="photo-finish-card panel-muted"
+                style={{
+                  borderColor: 'var(--ink)',
+                  background: 'var(--card-ivory)',
+                  marginBottom: 12,
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    marginBottom: 8,
+                  }}
+                >
+                  <strong style={{ fontSize: 13.5 }}>
+                    第 {latestKo.round} 輪高速攝影判讀 (Photo-Finish · 20.000m)
+                  </strong>
+                  <span
+                    className={`tag ${
+                      latestKo.won ? 'tag-ok' : isClose ? 'tag-gold' : 'tag-danger'
+                    }`}
+                  >
+                    {latestKo.won ? 'WIN' : isClose ? 'CLOSE FINISH' : 'FINISH'}
+                  </span>
+                </div>
+                <svg
+                  viewBox="0 0 360 66"
+                  width="100%"
+                  height="66"
+                  aria-label="淘汰賽終點線高速攝影定格"
+                  style={{
+                    background: '#1d4a3f',
+                    borderRadius: 10,
+                    border: '2px solid #2a211b',
+                    display: 'block',
+                    marginBottom: 8,
+                  }}
+                >
+                  <line x1="298" y1="4" x2="298" y2="62" stroke="#ef4444" strokeWidth="2" strokeDasharray="3 2" />
+                  <text x="303" y="14" fontSize="9" fontWeight="800" fontFamily="Space Grotesk, sans-serif" fill="#fecaca">
+                    20.000m
+                  </text>
+                  <line x1="12" y1="26" x2="348" y2="26" stroke="#f5c84b" strokeWidth="1.5" />
+                  <g transform={`translate(${pPhotoX}, 5)`}>
+                    <SprintCarSvg
+                      bodyColor={state.livery?.primaryColor ?? '#fbf6ec'}
+                      accentColor={state.livery?.accentColor ?? '#e05328'}
+                      livery={state.livery}
+                      running={false}
+                    />
+                  </g>
+                  <line x1="12" y1="53" x2="348" y2="53" stroke="#94a3b8" strokeWidth="1.5" />
+                  <g transform={`translate(${oPhotoX}, 32)`}>
+                    <SprintCarSvg
+                      bodyColor="#dc2626"
+                      accentColor="#f5c84b"
+                      running={false}
+                      isRival
+                    />
+                  </g>
+                </svg>
+                <div className="mono" style={{ fontSize: 12.5 }}>
+                  我方 <strong>{latestKo.playerTime.toFixed(3)}s</strong> vs{' '}
+                  {latestKo.opponentName} <strong>{latestKo.opponentTime.toFixed(3)}s</strong>（差距{' '}
+                  <strong>
+                    {latestKo.won ? '-' : '+'}
+                    {absKoGap.toFixed(3)}s
+                  </strong>
+                  ）
+                </div>
+              </div>
+            );
+          })()}
 
           {koRounds.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>

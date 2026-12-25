@@ -147,6 +147,62 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     iconKey: 'gem',
     tier: 'gold',
   },
+  {
+    id: 'ach_first_combo',
+    name: '雙卡連招首秀',
+    description: '在工坊排程單週觸發任意一組雙卡協同連招 Combo。',
+    iconKey: 'bolt',
+    tier: 'teal',
+  },
+  {
+    id: 'ach_combo_master',
+    name: '工坊連招大師',
+    description: '單季累計觸發至少 4 種不同的工坊雙卡連招。',
+    iconKey: 'star',
+    tier: 'gold',
+  },
+  {
+    id: 'ach_crew_overdrive',
+    name: '團隊王牌覺醒',
+    description: '將隊員羈絆升至 Lv.3 並發動一次專屬王牌技 Overdrive。',
+    iconKey: 'crown',
+    tier: 'gold',
+  },
+  {
+    id: 'ach_sponsor_duo',
+    name: '雙合約金主達成',
+    description: '單季圓滿履約完成至少 2 份分級贊助商合約。',
+    iconKey: 'coin',
+    tier: 'teal',
+  },
+  {
+    id: 'ach_custom_livery',
+    name: '工坊塗裝藝術家',
+    description: '在塗裝調校台自訂賽車主色、塗裝樣式或車號。',
+    iconKey: 'car',
+    tier: 'blue',
+  },
+  {
+    id: 'ach_aero_75',
+    name: '氣動極限突破',
+    description: '將賽車氣動設計基礎能力推進至 75 或以上。',
+    iconKey: 'speed',
+    tier: 'blue',
+  },
+  {
+    id: 'ach_precision_tuner',
+    name: '參數化調校師',
+    description: '應用至少一項非零參數化 CAD 微調滑桿（鼻錐／前翼／配重）。',
+    iconKey: 'shield',
+    tier: 'blue',
+  },
+  {
+    id: 'ach_bond_team',
+    name: '黃金團隊默契',
+    description: '隊伍中至少 3 名成員的羈絆值達到 50 (Lv.2) 以上。',
+    iconKey: 'trophy',
+    tier: 'gold',
+  },
 ];
 
 export const ALL_ENDINGS_META: Array<{

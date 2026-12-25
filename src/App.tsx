@@ -1,18 +1,31 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ACHIEVEMENTS } from './data/achievements.ts';
 import {
   continueAfterOutcome,
   createInitialState,
   determineEnding,
+  estimateTrackTime,
+  evaluateActiveSponsors,
   evaluateNewAchievements,
   executeWeeklyActionsDetailed,
   finishMidSeasonRace,
+  reassignCrewMember,
   resolveDecisionChoice,
+  signSponsorContract,
   transitionToWorldFinals,
+  triggerCrewOverdrive,
   unlockAndEquipPart,
+  updateCarLivery,
+  updateCarTuning,
 } from './engine/simulation.ts';
 import { sound } from './engine/sound.ts';
-import { loadMetaProgress, recordCompletedRun } from './engine/storage.ts';
+import {
+  clearActiveRun,
+  loadActiveRun,
+  loadMetaProgress,
+  recordCompletedRun,
+  saveActiveRun,
+} from './engine/storage.ts';
 import { SetupScreen } from './components/SetupScreen.tsx';
 import { DashboardHeader } from './components/DashboardHeader.tsx';
 import { WeeklyPhase } from './components/WeeklyPhase.tsx';
@@ -24,14 +37,18 @@ import { EndingScreen } from './components/EndingScreen.tsx';
 import { TrophyWallModal } from './components/TrophyWallModal.tsx';
 import { CheckeredEmblem, UiIcon } from './components/Graphics.tsx';
 import type {
+  ActiveRunSave,
+  CarTuning,
   ChallengeFlags,
   CrewMember,
   DecisionChoice,
   DifficultyLevel,
   GameState,
+  LiveryConfig,
   MetaProgress,
   RaceResult,
   RecordEntry,
+  SavedCarBlueprint,
   Stats,
   Talent,
   WeeklyActionId,
@@ -40,6 +57,9 @@ import type {
 
 export function App() {
   const [gameState, setGameState] = useState<GameState | null>(null);
+  const [activeSave, setActiveSave] = useState<ActiveRunSave | null>(() =>
+    loadActiveRun()
+  );
   const [selectedActions, setSelectedActions] = useState<WeeklyActionId[]>([]);
   const [executionReport, setExecutionReport] =
     useState<WeeklyExecutionReport | null>(null);
@@ -53,8 +73,35 @@ export function App() {
   const [showTrophyWall, setShowTrophyWall] = useState(false);
   const [muted, setMuted] = useState(() => sound.isMuted());
 
+  useEffect(() => {
+    if (!gameState) return;
+    if (gameState.phase === 'ending') {
+      clearActiveRun();
+      setActiveSave(null);
+    } else if (gameState.phase !== 'setup') {
+      saveActiveRun(gameState);
+    }
+  }, [gameState]);
+
   const handleToggleMute = () => {
     setMuted(sound.toggleMute());
+  };
+
+  const handleResumeSave = () => {
+    if (!activeSave) return;
+    sound.play('equip');
+    setGameState(activeSave.gameState);
+    setSelectedActions([]);
+    setExecutionReport(null);
+    setPreviewSnapshot(null);
+    setHeaderFlashKey(0);
+    setUpgradeFlashKey(0);
+  };
+
+  const handleDiscardSave = () => {
+    sound.play('click');
+    clearActiveRun();
+    setActiveSave(null);
   };
 
   const handleStartSeason = (
@@ -66,6 +113,8 @@ export function App() {
     challenges: ChallengeFlags,
     selectedCrew: CrewMember[]
   ) => {
+    clearActiveRun();
+    setActiveSave(null);
     setGameState(
       createInitialState(
         teamName,
@@ -106,9 +155,51 @@ export function App() {
     }
   };
 
+  const handleUpdateLivery = (patch: Partial<LiveryConfig>) => {
+    if (!gameState) return;
+    setGameState(updateCarLivery(gameState, patch));
+  };
+
+  const handleUpdateTuning = (patch: Partial<CarTuning>) => {
+    if (!gameState) return;
+    setGameState(updateCarTuning(gameState, patch));
+  };
+
+  const handleReassignCrew = (crewId: string, targetAction: WeeklyActionId) => {
+    if (!gameState) return;
+    const next = reassignCrewMember(gameState, crewId, targetAction);
+    if (next !== gameState) {
+      sound.play('click');
+      setGameState(next);
+    }
+  };
+
+  const handleTriggerOverdrive = (crewId: string) => {
+    if (!gameState) return;
+    const next = triggerCrewOverdrive(gameState, crewId);
+    if (next !== gameState) {
+      sound.play('bondUp');
+      setGameState(next);
+      setHeaderFlashKey((k) => k + 1);
+    }
+  };
+
+  const handleSignSponsor = (contractId: string) => {
+    if (!gameState) return;
+    const next = signSponsorContract(gameState, contractId);
+    if (next !== gameState) {
+      sound.play('contract');
+      setGameState(next);
+      setHeaderFlashKey((k) => k + 1);
+    }
+  };
+
   const handleConfirmWeek = () => {
     if (!gameState || selectedActions.length < 2) return;
     const report = executeWeeklyActionsDetailed(gameState, selectedActions);
+    if (report.comboTriggered) {
+      sound.play('combo');
+    }
     setExecutionReport(report);
     setPreviewSnapshot(null);
     setSelectedActions([]);
@@ -159,6 +250,9 @@ export function App() {
   };
 
   const finalizeToEnding = (finalState: GameState) => {
+    clearActiveRun();
+    setActiveSave(null);
+
     const endedState: GameState = { ...finalState, phase: 'ending' };
     const ending = determineEnding(endedState);
     const newAchs = evaluateNewAchievements(
@@ -196,11 +290,33 @@ export function App() {
       });
     }
 
+    const bestTime = endedState.worldResult
+      ? Math.min(
+          endedState.regionalResult?.combinedTime ?? 9.99,
+          endedState.worldResult.combinedTime
+        )
+      : endedState.regionalResult?.combinedTime ?? estimateTrackTime(endedState);
+
+    const carBlueprint: SavedCarBlueprint = {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      teamName: endedState.teamName,
+      carVersion: endedState.carVersion,
+      equippedParts: { ...endedState.equippedParts },
+      livery: { ...endedState.livery },
+      tuning: { ...endedState.tuning },
+      bestTime,
+      stage: endedState.worldResult ? 'world' : 'regional',
+      aero: endedState.stats.aero,
+      mfg: endedState.stats.mfg,
+      dateStr: today,
+    };
+
     const updatedMeta = recordCompletedRun({
       endingId: ending.id,
       newAchievements: newAchs,
       records,
       countAsFinishedRun: true,
+      carBlueprint,
     });
     setMeta(updatedMeta);
     setGameState({ ...endedState, newAchievements: newAchs });
@@ -212,21 +328,27 @@ export function App() {
   const handleFinishRaceDay = (result: RaceResult) => {
     if (!gameState) return;
     if (result.stage === 'regional') {
-      const updated: GameState = { ...gameState, regionalResult: result };
+      let nextState: GameState = { ...gameState, regionalResult: result };
+      nextState = evaluateActiveSponsors(nextState, 'raceday', result).nextState;
       if (result.qualifiedForWorld) {
-        setGameState(transitionToWorldFinals(updated));
+        setGameState(transitionToWorldFinals(nextState));
       } else {
-        finalizeToEnding(updated);
+        nextState = evaluateActiveSponsors(nextState, 'season_end').nextState;
+        finalizeToEnding(nextState);
       }
       return;
     }
 
-    finalizeToEnding({ ...gameState, worldResult: result });
+    let nextState: GameState = { ...gameState, worldResult: result };
+    nextState = evaluateActiveSponsors(nextState, 'raceday', result).nextState;
+    nextState = evaluateActiveSponsors(nextState, 'season_end').nextState;
+    finalizeToEnding(nextState);
   };
 
   const handleRestart = () => {
     sound.play('click');
     setGameState(null);
+    setActiveSave(loadActiveRun());
     setSelectedActions([]);
     setExecutionReport(null);
     setPreviewSnapshot(null);
@@ -278,7 +400,12 @@ export function App() {
 
       {!gameState && (
         <div key="phase-setup" className="phase-enter">
-          <SetupScreen onStart={handleStartSeason} />
+          <SetupScreen
+            onStart={handleStartSeason}
+            activeSave={activeSave}
+            onResumeSave={handleResumeSave}
+            onDiscardSave={handleDiscardSave}
+          />
         </div>
       )}
 
@@ -312,6 +439,11 @@ export function App() {
             onClearActions={() => setSelectedActions([])}
             onConfirmWeek={handleConfirmWeek}
             onEquipPart={handleEquipPart}
+            onUpdateLivery={handleUpdateLivery}
+            onUpdateTuning={handleUpdateTuning}
+            onReassignCrew={handleReassignCrew}
+            onTriggerOverdrive={handleTriggerOverdrive}
+            onSignSponsor={handleSignSponsor}
             upgradeFlashKey={upgradeFlashKey}
           />
         </div>

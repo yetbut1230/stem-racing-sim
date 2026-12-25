@@ -307,11 +307,139 @@ export interface WeeklyExecutionStep {
   intermediateState: Pick<GameState, 'stats' | 'budget' | 'stamina' | 'carWeight'>;
 }
 
+export type LiveryPattern = 'solid' | 'stripe' | 'chevron';
+
+export interface LiveryConfig {
+  primaryColor: string;
+  accentColor: string;
+  pattern: LiveryPattern;
+  racingNumber: string; // '01'..'99'
+}
+
+export interface CarTuning {
+  noseLength: number;   // -2.0 .. +2.0 (step 0.5, default 0)
+  wingAngle: number;    // -2.0 .. +2.0 (step 0.5, default 0)
+  ballastShift: number; // -1.5 .. +2.5 g (step 0.1, default 0)
+}
+
+export interface CardCombo {
+  id: string;
+  name: string;
+  actions: [WeeklyActionId, WeeklyActionId]; // order-independent
+  badgeText: string;
+  description: string;
+  bonus: {
+    stats?: Partial<Stats>;
+    budget?: number;
+    stamina?: number;
+    carWeight?: number;
+    bondAll?: number;
+  };
+}
+
+export interface CrewOverdriveDef {
+  crewId: string;
+  title: string;
+  effectText: string;
+  delta: EffectDelta;
+}
+
+export type SponsorTier = 'bronze' | 'silver' | 'gold' | 'factory';
+
+export interface SponsorGoal {
+  type: 'stat_min' | 'car_version' | 'weight_safe' | 'rank_max' | 'midseason_win';
+  statKey?: StatKey;
+  minVal?: number;
+  minVersion?: 'V.2' | 'V.3';
+  maxRank?: number; // used exclusively when type === 'rank_max' (e.g., 3 or 1)
+  label: string;
+}
+
+export interface SponsorContractDef {
+  id: string;
+  name: string;
+  shortCode: string; // 3-7 chars for 3D sidepod decal & UI badge
+  tier: SponsorTier;
+  decalColor: string;
+  minPresentation: number;
+  minWeek: number;
+  upfrontBonus: number;
+  completionPayout: number;
+  failurePenalty: number;
+  durationWeeks: number;
+  goal: SponsorGoal;
+  summary: string;
+}
+
+export interface ActiveSponsorContract {
+  contractId: string;
+  signedWeek: number;
+  deadlineWeek: number;
+  status: 'active' | 'completed' | 'failed';
+}
+
+export interface RivalTeamDef {
+  id: string;
+  name: string;
+  region: 'regional' | 'world';
+  baseScore: number;
+  weeklyScoreGain: number;
+  baseTime: number;
+  weeklyTimeGain: number;
+  signatureTech: string;
+  paddockNotes: string[];
+}
+
+export interface RivalStandingEntry {
+  id: string;
+  name: string;
+  isPlayer: boolean;
+  estTime: number;
+  estScore: number;
+  gapSec: number; // playerEstTime - rivalEstTime (negative means player is faster)
+  signatureTech: string;
+  headline: string;
+}
+
+export interface SavedCarBlueprint {
+  id: string;
+  teamName: string;
+  carVersion: 'V.1' | 'V.2' | 'V.3';
+  equippedParts: EquippedParts;
+  livery: LiveryConfig;
+  tuning: CarTuning;
+  bestTime: number;
+  stage: 'regional' | 'world';
+  aero: number;
+  mfg: number;
+  dateStr: string;
+}
+
+export interface ActiveRunSave {
+  version: 5;
+  savedAt: string;
+  gameState: GameState;
+}
+
 export interface WeeklyExecutionReport {
   week: number;
   steps: WeeklyExecutionStep[];
   nextState: GameState;
   nextLabel: string;
+  comboTriggered?: CardCombo | null;
+  bondDeltas?: Array<{
+    crewId: string;
+    crewName: string;
+    delta: number;
+    newBond: number;
+    leveledUpTo?: 2 | 3;
+  }>;
+  sponsorEvents?: Array<{
+    contractId: string;
+    name: string;
+    status: 'completed' | 'failed';
+    cashDelta: number;
+  }>;
 }
 
 export interface AchievementDef {
@@ -336,6 +464,7 @@ export interface MetaProgress {
   unlockedEndings: string[];
   fastestRuns: RecordEntry[];
   totalRuns: number;
+  hallOfFame?: SavedCarBlueprint[];
 }
 
 export type GamePhase =
@@ -361,9 +490,18 @@ export interface GameState {
   budget: number;
   stamina: number;
   carWeight: number;
+  baseCarWeight?: number;
   equippedParts: EquippedParts;
   unlockedPartIds: string[];
   carVersion: 'V.1' | 'V.2' | 'V.3';
+  livery: LiveryConfig;
+  tuning: CarTuning;
+  crewBonds: Record<string, number>;
+  crewOverdriveUsedIds: string[];
+  weeklyReassignUsed: boolean;
+  activeSponsors: ActiveSponsorContract[];
+  completedSponsorIds: string[];
+  usedComboIds: string[];
   midSeasonDone: boolean;
   midSeasonWon: boolean;
   selectedTalents: Talent[];

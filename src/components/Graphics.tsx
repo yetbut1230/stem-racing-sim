@@ -1,9 +1,11 @@
 import { CarShowcaseStage } from './CarShowcaseStage.tsx';
 import type {
+  CarTuning,
   CrewMember,
   CrewMood,
   EndingResult,
   EquippedParts,
+  LiveryConfig,
   StatKey,
   Stats,
   WeeklyActionId,
@@ -173,6 +175,9 @@ export function CarProfileGraphic({
   carVersion,
   compact = false,
   upgradeKey = 0,
+  livery,
+  tuning,
+  sponsorDecals,
 }: {
   aero: number;
   mfg: number;
@@ -182,6 +187,9 @@ export function CarProfileGraphic({
   carVersion?: 'V.1' | 'V.2' | 'V.3';
   compact?: boolean;
   upgradeKey?: number;
+  livery?: LiveryConfig;
+  tuning?: CarTuning;
+  sponsorDecals?: string[];
 }) {
   return (
     <CarShowcaseStage
@@ -193,6 +201,9 @@ export function CarProfileGraphic({
       carVersion={carVersion}
       compact={compact}
       upgradeKey={upgradeKey}
+      livery={livery}
+      tuning={tuning}
+      sponsorDecals={sponsorDecals}
     />
   );
 }
@@ -202,39 +213,123 @@ export function SprintCarSvg({
   accentColor,
   running,
   isRival = false,
+  livery,
+  thrustActive = true,
 }: {
   bodyColor: string;
   accentColor: string;
   running: boolean;
   isRival?: boolean;
+  livery?: LiveryConfig;
+  thrustActive?: boolean;
 }) {
+  const effectiveBody =
+    !isRival && livery?.primaryColor ? livery.primaryColor : bodyColor;
+  const effectiveAccent =
+    !isRival && livery?.accentColor ? livery.accentColor : accentColor;
+  const pattern = !isRival && livery ? livery.pattern : 'stripe';
+  const racingNumber =
+    !isRival && livery?.racingNumber ? livery.racingNumber : null;
+
   return (
     <g>
-      {running && (
+      {running && thrustActive && (
         <g className="sprint-jet-plume">
-          <path d="M-38 15 L-3 10.5 L-3 19.5 Z" fill={isRival ? '#fda4af' : '#38bdf8'} opacity="0.6" />
-          <path d="M-22 15 L-2 12.5 L-2 17.5 Z" fill="#ffffff" opacity="0.85" />
+          <path
+            d="M-50 15 L-3 8.5 L-3 21.5 Z"
+            fill={isRival ? '#fda4af' : '#bae6fd'}
+            opacity="0.48"
+          />
+          <path
+            d="M-34 15 L-3 10.5 L-3 19.5 Z"
+            fill={isRival ? '#fb7185' : '#38bdf8'}
+            opacity="0.68"
+          />
+          <path d="M-20 15 L-2 12.2 L-2 17.8 Z" fill="#ffffff" opacity="0.92" />
+          <ellipse
+            cx="-28"
+            cy="15"
+            rx="5.5"
+            ry="3.2"
+            fill={isRival ? '#fecdd3' : '#e0f2fe'}
+            opacity="0.55"
+          />
+          <ellipse
+            cx="-41"
+            cy="15"
+            rx="6.5"
+            ry="4"
+            fill={isRival ? '#fecdd3' : '#e0f2fe'}
+            opacity="0.34"
+          />
+        </g>
+      )}
+      {running && !thrustActive && (
+        <g opacity="0.28">
+          <path
+            d="M-16 15 L-2 12.5 L-2 17.5 Z"
+            fill={isRival ? '#fecdd3' : '#e0f2fe'}
+          />
         </g>
       )}
       {/* Rear CO2 housing & silver nozzle */}
       <rect x="-2" y="12" width="12" height="6" rx="2" fill="#94a3b8" stroke="#2a211b" strokeWidth="1.2" />
       {/* Rear wing */}
-      <path d="M4 13 L8 3 L17 3 L15 12 Z" fill={bodyColor} stroke="#2a211b" strokeWidth="1.3" />
-      <rect x="6" y="2.5" width="11" height="2.4" rx="1" fill={accentColor} />
+      <path d="M4 13 L8 3 L17 3 L15 12 Z" fill={effectiveBody} stroke="#2a211b" strokeWidth="1.3" />
+      <rect x="6" y="2.5" width="11" height="2.4" rx="1" fill={effectiveAccent} />
       {/* Sleek sculpted nose & sidepod chassis */}
       <path
         d="M8 19 L10 10 C18 7, 29 7, 36 10 C45 13, 58 14.5, 68 17.5 L71 20 L10 20 Z"
-        fill={bodyColor}
+        fill={effectiveBody}
         stroke="#2a211b"
         strokeWidth="1.4"
       />
-      {/* Swept Aero Stripe */}
-      <path d="M12 16 C28 12.5, 44 13, 62 17.5 L12 18.5 Z" fill={accentColor} opacity="0.92" />
+      {/* Livery pattern */}
+      {pattern === 'stripe' && (
+        <path
+          d="M12 16 C28 12.5, 44 13, 62 17.5 L12 18.5 Z"
+          fill={effectiveAccent}
+          opacity="0.92"
+        />
+      )}
+      {pattern === 'chevron' && (
+        <g fill={effectiveAccent} opacity="0.94">
+          <polygon points="14,19 21,11.5 26.5,11.5 19.5,19" />
+          <polygon points="24,19 31,12.2 36.5,12.2 29.5,19" />
+          <polygon points="35,19 42,13.4 47.5,13.8 40.5,19" />
+        </g>
+      )}
       {/* Canopy & Halo */}
       <path d="M27 10 C31 5.5, 40 5.5, 44 11" stroke="#2a211b" strokeWidth="2.1" strokeLinecap="round" fill="none" />
-      <ellipse cx="35.5" cy="9.5" rx="3.4" ry="2.5" fill={accentColor} stroke="#2a211b" strokeWidth="1" />
+      <ellipse cx="35.5" cy="9.5" rx="3.4" ry="2.5" fill={effectiveAccent} stroke="#2a211b" strokeWidth="1" />
       {/* Swept Front Wing */}
-      <path d="M55 18.5 L72 16.5 L74 20.5 L53 20.5 Z" fill={accentColor} stroke="#2a211b" strokeWidth="1.2" />
+      <path d="M55 18.5 L72 16.5 L74 20.5 L53 20.5 Z" fill={effectiveAccent} stroke="#2a211b" strokeWidth="1.2" />
+      {/* Racing number plate */}
+      {racingNumber && (
+        <g>
+          <rect
+            x="22.5"
+            y="11.8"
+            width="11.5"
+            height="6.4"
+            rx="1.2"
+            fill="#fffdf8"
+            stroke="#2a211b"
+            strokeWidth="0.75"
+          />
+          <text
+            x="28.25"
+            y="16.4"
+            textAnchor="middle"
+            fontSize="4.9"
+            fontWeight="900"
+            fontFamily="Space Grotesk, sans-serif"
+            fill="#16324f"
+          >
+            {racingNumber}
+          </text>
+        </g>
+      )}
       {/* Front & Rear Spoked Wheels */}
       {[18, 56].map((wx) => (
         <g key={wx} transform={`translate(${wx}, 19.5)`}>
@@ -244,7 +339,7 @@ export function SprintCarSvg({
             <line x1="-2.8" y1="0" x2="2.8" y2="0" stroke="#2a211b" strokeWidth="0.9" />
             <line x1="0" y1="-2.8" x2="0" y2="2.8" stroke="#2a211b" strokeWidth="0.9" />
           </g>
-          <circle cx="0" cy="0" r="1.2" fill={accentColor} />
+          <circle cx="0" cy="0" r="1.2" fill={effectiveAccent} />
         </g>
       ))}
     </g>

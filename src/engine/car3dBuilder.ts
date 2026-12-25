@@ -1,11 +1,16 @@
 import * as THREE from 'three';
-import type { EquippedParts } from '../types.ts';
+import { DEFAULT_LIVERY, DEFAULT_TUNING, normalizeRacingNumber } from '../data/livery.ts';
+import type { CarTuning, EquippedParts, LiveryConfig } from '../types.ts';
 
 export interface Car3DConfig {
   equippedParts?: EquippedParts;
   carVersion?: 'V.1' | 'V.2' | 'V.3';
   aero: number;
   flags: string[];
+  livery?: LiveryConfig;
+  tuning?: CarTuning;
+  cfdHeatmap?: boolean;
+  sponsorDecals?: string[];
 }
 
 export interface Car3DHandle {
@@ -113,9 +118,12 @@ export function disposeObject3D(root: THREE.Object3D): void {
 }
 
 function createCuttingMatTextures(): {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
+  map: THREE.CanvasTexture | null;
+  roughnessMap: THREE.CanvasTexture | null;
 } {
+  if (typeof document === 'undefined') {
+    return { map: null, roughnessMap: null };
+  }
   const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -248,9 +256,12 @@ function createCuttingMatTextures(): {
 }
 
 function createCarbonWeaveTextures(): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
+  map: THREE.CanvasTexture | null;
+  bumpMap: THREE.CanvasTexture | null;
 } {
+  if (typeof document === 'undefined') {
+    return { map: null, bumpMap: null };
+  }
   const size = 128;
   const c = document.createElement('canvas');
   c.width = size;
@@ -308,7 +319,8 @@ function createCarbonWeaveTextures(): {
   return { map, bumpMap };
 }
 
-function createBrushedMetalTexture(): THREE.CanvasTexture {
+function createBrushedMetalTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
   const w = 256;
   const h = 128;
   const c = document.createElement('canvas');
@@ -331,7 +343,8 @@ function createBrushedMetalTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createPrimerBumpTexture(): THREE.CanvasTexture {
+function createPrimerBumpTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
   const size = 128;
   const c = document.createElement('canvas');
   c.width = size;
@@ -355,7 +368,8 @@ function createPrimerBumpTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createAirflowTexture(primaryHex: string, coreHex: string): THREE.CanvasTexture {
+function createAirflowTexture(primaryHex: string, coreHex: string): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
   const w = 512;
   const h = 32;
   const c = document.createElement('canvas');
@@ -386,6 +400,235 @@ function createAirflowTexture(primaryHex: string, coreHex: string): THREE.Canvas
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.repeat.set(1.6, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function clampVal(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function sanitizeTuning(tuning?: CarTuning): Required<CarTuning> {
+  const base = tuning ?? DEFAULT_TUNING;
+  return {
+    noseLength: clampVal(Number.isFinite(base.noseLength) ? base.noseLength : 0, -2, 2),
+    wingAngle: clampVal(Number.isFinite(base.wingAngle) ? base.wingAngle : 0, -2, 2),
+    ballastShift: clampVal(Number.isFinite(base.ballastShift) ? base.ballastShift : 0, -1.5, 2.5),
+  };
+}
+
+function sanitizeLivery(livery?: LiveryConfig): LiveryConfig {
+  const base = livery ?? DEFAULT_LIVERY;
+  return {
+    primaryColor: base.primaryColor || DEFAULT_LIVERY.primaryColor,
+    accentColor: base.accentColor || DEFAULT_LIVERY.accentColor,
+    pattern:
+      base.pattern === 'solid' || base.pattern === 'stripe' || base.pattern === 'chevron'
+        ? base.pattern
+        : DEFAULT_LIVERY.pattern,
+    racingNumber: normalizeRacingNumber(base.racingNumber || DEFAULT_LIVERY.racingNumber),
+  };
+}
+
+function drawNumberBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  numStr: string,
+  accentColor: string,
+  rotateRad = 0,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rotateRad);
+  ctx.fillStyle = '#FFFDF8';
+  ctx.strokeStyle = '#16324F';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(-24, -17, 48, 34, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(-24, 12, 48, 5);
+
+  ctx.fillStyle = '#16324F';
+  ctx.font = 'bold 21px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(numStr, 0, -1);
+  ctx.restore();
+}
+
+function drawSponsorPlate(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  code: string,
+  accentColor: string,
+): void {
+  const label = code.trim().slice(0, 7).toUpperCase();
+  if (!label) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = 'rgba(255, 253, 248, 0.94)';
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 2.5;
+  ctx.fillRect(-46, -13, 92, 26);
+  ctx.strokeRect(-46, -13, 92, 26);
+
+  ctx.fillStyle = '#16324F';
+  ctx.font = 'bold 14px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 0, 1);
+  ctx.restore();
+}
+
+function createLiveryDecalTexture(
+  livery: LiveryConfig,
+  sponsorDecals: string[],
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = livery.primaryColor;
+  ctx.fillRect(0, 0, w, h);
+
+  const topY = h * 0.75; // v = 0.25 -> top dorsal
+  const leftY = h * 0.5; // v = 0.50 -> -Z flank
+
+  if (livery.pattern === 'stripe') {
+    ctx.fillStyle = livery.accentColor;
+    // Twin dorsal stripes along +Y
+    ctx.fillRect(w * 0.04, topY - 20, w * 0.92, 12);
+    ctx.fillRect(w * 0.04, topY + 8, w * 0.92, 12);
+    // Side flank longitudinal stripes (-Z and +Z seam)
+    ctx.fillRect(w * 0.08, leftY - 8, w * 0.86, 16);
+    ctx.fillRect(w * 0.08, 0, w * 0.86, 10);
+    ctx.fillRect(w * 0.08, h - 10, w * 0.86, 10);
+  } else if (livery.pattern === 'chevron') {
+    ctx.fillStyle = livery.accentColor;
+    for (const cx of [w * 0.22, w * 0.36, w * 0.50]) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 28, topY);
+      ctx.lineTo(cx + 12, topY - 40);
+      ctx.lineTo(cx + 34, topY - 40);
+      ctx.lineTo(cx - 4, topY);
+      ctx.lineTo(cx + 34, topY + 40);
+      ctx.lineTo(cx + 12, topY + 40);
+      ctx.closePath();
+      ctx.fill();
+    }
+    for (const cx of [w * 0.24, w * 0.40, w * 0.56]) {
+      // -Z flank chevron
+      ctx.beginPath();
+      ctx.moveTo(cx - 24, leftY);
+      ctx.lineTo(cx + 14, leftY - 32);
+      ctx.lineTo(cx + 34, leftY - 32);
+      ctx.lineTo(cx - 4, leftY);
+      ctx.lineTo(cx + 34, leftY + 32);
+      ctx.lineTo(cx + 14, leftY + 32);
+      ctx.closePath();
+      ctx.fill();
+      // +Z upper/lower flank accent bars
+      ctx.beginPath();
+      ctx.moveTo(cx - 20, h - 22);
+      ctx.lineTo(cx + 16, h - 46);
+      ctx.lineTo(cx + 36, h - 46);
+      ctx.lineTo(cx, h - 22);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else {
+    // 'solid' pattern: subtle crisp shoulder pinstripe
+    ctx.fillStyle = livery.accentColor;
+    ctx.fillRect(w * 0.08, h * 0.58, w * 0.84, 5);
+    ctx.fillRect(w * 0.08, h * 0.92, w * 0.84, 5);
+  }
+
+  // Dorsal nose number badge
+  drawNumberBadge(ctx, w * 0.27, topY, livery.racingNumber, livery.accentColor, -Math.PI / 2);
+
+  // Flank number badges (left & right upper side)
+  drawNumberBadge(ctx, w * 0.72, h * 0.56, livery.racingNumber, livery.accentColor, 0);
+  drawNumberBadge(ctx, w * 0.72, h * 0.94, livery.racingNumber, livery.accentColor, 0);
+
+  // Up to 2 sponsor decals on upper fuselage flanks
+  const decals = sponsorDecals.slice(0, 2);
+  if (decals[0]) {
+    drawSponsorPlate(ctx, w * 0.48, h * 0.56, decals[0], livery.accentColor);
+    drawSponsorPlate(ctx, w * 0.48, h * 0.94, decals[0], livery.accentColor);
+  }
+  if (decals[1]) {
+    drawSponsorPlate(ctx, w * 0.86, h * 0.56, decals[1], livery.accentColor);
+    drawSponsorPlate(ctx, w * 0.86, h * 0.94, decals[1], livery.accentColor);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createSidepodDecalTexture(
+  livery: LiveryConfig,
+  sponsorDecals: string[],
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = livery.primaryColor;
+  ctx.fillRect(0, 0, w, h);
+
+  if (livery.pattern === 'stripe') {
+    ctx.fillStyle = livery.accentColor;
+    ctx.fillRect(w * 0.05, h * 0.72, w * 0.9, 14);
+    ctx.fillRect(w * 0.05, h * 0.48, w * 0.9, 10);
+    ctx.fillRect(w * 0.05, 0, w * 0.9, 10);
+    ctx.fillRect(w * 0.05, h - 10, w * 0.9, 10);
+  } else if (livery.pattern === 'chevron') {
+    ctx.fillStyle = livery.accentColor;
+    for (const cx of [w * 0.2, w * 0.42, w * 0.64]) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 18, h * 0.5);
+      ctx.lineTo(cx + 12, h * 0.34);
+      ctx.lineTo(cx + 28, h * 0.34);
+      ctx.lineTo(cx - 2, h * 0.5);
+      ctx.lineTo(cx + 28, h * 0.66);
+      ctx.lineTo(cx + 12, h * 0.66);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else {
+    ctx.fillStyle = livery.accentColor;
+    ctx.fillRect(w * 0.06, h * 0.74, w * 0.88, 5);
+  }
+
+  const decals = sponsorDecals.slice(0, 2);
+  if (decals[0]) {
+    drawSponsorPlate(ctx, w * 0.42, h * 0.5, decals[0], livery.accentColor);
+    drawSponsorPlate(ctx, w * 0.42, h * 0.9, decals[0], livery.accentColor);
+  }
+  if (decals[1]) {
+    drawSponsorPlate(ctx, w * 0.72, h * 0.5, decals[1], livery.accentColor);
+    drawSponsorPlate(ctx, w * 0.72, h * 0.9, decals[1], livery.accentColor);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -558,8 +801,14 @@ export function buildTurntable(): TurntableHandle {
   };
 }
 
-function createBodyMaterials(coatingTier: 1 | 2 | 3): {
+function createBodyMaterials(
+  coatingTier: 1 | 2 | 3,
+  livery: LiveryConfig,
+  sponsorDecals: string[],
+  skipDecalTextures = false,
+): {
   bodyMat: THREE.Material;
+  sidepodMat: THREE.Material;
   accentMat: THREE.Material;
   stripeMat: THREE.Material;
   darkTrimMat: THREE.Material;
@@ -590,10 +839,25 @@ function createBodyMaterials(coatingTier: 1 | 2 | 3): {
     metalness: 0.26,
   });
 
+  const bodyMap = skipDecalTextures ? null : createLiveryDecalTexture(livery, sponsorDecals);
+  const sidepodMap = skipDecalTextures ? null : createSidepodDecalTexture(livery, sponsorDecals);
+  const primaryHex = new THREE.Color(livery.primaryColor);
+  const accentHex = new THREE.Color(livery.accentColor);
+  const stripeColor = livery.accentColor;
+
   if (coatingTier === 1) {
     const primerBump = createPrimerBumpTexture();
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: 0x3b5266,
+      map: bodyMap,
+      color: bodyMap ? 0xffffff : primaryHex,
+      bumpMap: primerBump,
+      bumpScale: 0.008,
+      roughness: 0.74,
+      metalness: 0.06,
+    });
+    const sidepodMat = new THREE.MeshStandardMaterial({
+      map: sidepodMap,
+      color: sidepodMap ? 0xffffff : primaryHex,
       bumpMap: primerBump,
       bumpScale: 0.008,
       roughness: 0.74,
@@ -605,16 +869,26 @@ function createBodyMaterials(coatingTier: 1 | 2 | 3): {
       metalness: 0.05,
     });
     const stripeMat = new THREE.MeshStandardMaterial({
-      color: 0xe05a32,
+      color: stripeColor,
       roughness: 0.56,
       metalness: 0.08,
     });
-    return { bodyMat, accentMat, stripeMat, darkTrimMat, carbonMat, brassMat };
+    return { bodyMat, sidepodMat, accentMat, stripeMat, darkTrimMat, carbonMat, brassMat };
   }
 
   if (coatingTier === 2) {
     const bodyMat = new THREE.MeshPhysicalMaterial({
-      color: 0x16324f,
+      map: bodyMap,
+      color: bodyMap ? 0xffffff : primaryHex,
+      roughness: 0.16,
+      metalness: 0.28,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      reflectivity: 0.9,
+    });
+    const sidepodMat = new THREE.MeshPhysicalMaterial({
+      map: sidepodMap,
+      color: sidepodMap ? 0xffffff : primaryHex,
       roughness: 0.16,
       metalness: 0.28,
       clearcoat: 1.0,
@@ -629,16 +903,26 @@ function createBodyMaterials(coatingTier: 1 | 2 | 3): {
       clearcoatRoughness: 0.05,
     });
     const stripeMat = new THREE.MeshStandardMaterial({
-      color: 0xc8a45d,
+      color: accentHex,
       roughness: 0.22,
-      metalness: 0.78,
+      metalness: 0.65,
     });
-    return { bodyMat, accentMat, stripeMat, darkTrimMat, carbonMat, brassMat };
+    return { bodyMat, sidepodMat, accentMat, stripeMat, darkTrimMat, carbonMat, brassMat };
   }
 
   // coating_t3: World-Spec Pro nano-slick finish + brass details
   const bodyMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0e243a,
+    map: bodyMap,
+    color: bodyMap ? 0xffffff : primaryHex,
+    roughness: 0.1,
+    metalness: 0.42,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    reflectivity: 1.0,
+  });
+  const sidepodMat = new THREE.MeshPhysicalMaterial({
+    map: sidepodMap,
+    color: sidepodMap ? 0xffffff : primaryHex,
     roughness: 0.1,
     metalness: 0.42,
     clearcoat: 1.0,
@@ -653,11 +937,11 @@ function createBodyMaterials(coatingTier: 1 | 2 | 3): {
     clearcoatRoughness: 0.04,
   });
   const stripeMat = new THREE.MeshStandardMaterial({
-    color: 0xdfb860,
+    color: accentHex,
     roughness: 0.18,
-    metalness: 0.9,
+    metalness: 0.78,
   });
-  return { bodyMat, accentMat, stripeMat, darkTrimMat, carbonMat, brassMat };
+  return { bodyMat, sidepodMat, accentMat, stripeMat, darkTrimMat, carbonMat, brassMat };
 }
 
 function buildFuselage(
@@ -668,11 +952,12 @@ function buildFuselage(
   darkTrimMat: THREE.Material,
   carbonMat: THREE.Material,
   isWorldSpec: boolean,
+  noseOffset: number,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'car_fuselage';
 
-  const stations: LoftStation[] =
+  const rawStations: LoftStation[] =
     tier === 1
       ? [
           { x: 1.98, centerY: 0.26, halfWidth: 0.09, topHeight: 0.06, bottomDrop: 0.05, shoulderPower: 1.1, bottomPower: 0.9 },
@@ -705,6 +990,11 @@ function buildFuselage(
             { x: -1.48, centerY: 0.51, halfWidth: 0.232, topHeight: 0.255, bottomDrop: 0.232, shoulderPower: 0.94, bottomPower: 0.86, deckPinch: 0.92 },
             { x: -1.92, centerY: 0.52, halfWidth: 0.225, topHeight: 0.232, bottomDrop: 0.218, shoulderPower: 0.96, bottomPower: 0.92, deckPinch: 0.95 },
           ];
+
+  const stations = rawStations.map((s) => ({
+    ...s,
+    x: s.x > 0.6 ? s.x + noseOffset * Math.min(1, (s.x - 0.6) / 1.0) : s.x,
+  }));
 
   const mainGeo = createLoftedBodyGeometry(stations, 40);
   const mainMesh = new THREE.Mesh(mainGeo, bodyMat);
@@ -756,15 +1046,15 @@ function buildFuselage(
   // Livery dorsal center stripe along nose
   const noseStripeGeo = new THREE.BoxGeometry(1.18, 0.022, 0.056);
   const noseStripe = new THREE.Mesh(noseStripeGeo, stripeMat);
-  noseStripe.position.set(1.26, 0.365, 0);
+  noseStripe.position.set(1.26 + noseOffset * 0.65, 0.365, 0);
   noseStripe.rotation.z = -0.145;
   group.add(noseStripe);
 
-  // Secondary crisp white accent chevrons on nose flanks
+  // Secondary crisp accent flanks on nose
   for (const side of [-1, 1]) {
     const flankGeo = new THREE.BoxGeometry(0.84, 0.018, 0.026);
     const flank = new THREE.Mesh(flankGeo, accentMat);
-    flank.position.set(1.22, 0.325, side * 0.11);
+    flank.position.set(1.22 + noseOffset * 0.6, 0.325, side * 0.11);
     flank.rotation.z = -0.12;
     flank.rotation.y = side * -0.11;
     group.add(flank);
@@ -850,13 +1140,13 @@ function buildFuselage(
   if (isWorldSpec) {
     const mastGeo = new THREE.CylinderGeometry(0.008, 0.011, 0.085, 8);
     const mast = new THREE.Mesh(mastGeo, stripeMat);
-    mast.position.set(0.86, 0.48, 0);
+    mast.position.set(0.86 + noseOffset * 0.3, 0.48, 0);
     mast.rotation.z = -0.22;
     group.add(mast);
 
     const tipGeo = new THREE.CylinderGeometry(0.004, 0.006, 0.095, 8);
     const tip = new THREE.Mesh(tipGeo, stripeMat);
-    tip.position.set(0.90, 0.525, 0);
+    tip.position.set(0.90 + noseOffset * 0.3, 0.525, 0);
     tip.rotation.z = Math.PI / 2;
     group.add(tip);
   }
@@ -934,6 +1224,8 @@ function buildFrontWing(
   stripeMat: THREE.Material,
   darkTrimMat: THREE.Material,
   carbonMat: THREE.Material,
+  noseOffset: number,
+  wingPitch: number,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = `front_wing_t${tier}`;
@@ -944,26 +1236,33 @@ function buildFrontWing(
   const pylonGeo = new THREE.BoxGeometry(0.24, 0.16, 0.024);
   for (const side of [-1, 1]) {
     const pylon = new THREE.Mesh(pylonGeo, tier === 3 ? carbonMat : darkTrimMat);
-    pylon.position.set(1.78, 0.19, side * 0.068);
+    pylon.position.set(1.78 + noseOffset, 0.19, side * 0.068);
     pylon.castShadow = true;
     group.add(pylon);
   }
+
+  const wingPivot = new THREE.Group();
+  const pivotX = 1.86 + noseOffset;
+  const pivotY = 0.125;
+  wingPivot.position.set(pivotX, pivotY, 0);
+  wingPivot.rotation.z = wingPitch;
+  group.add(wingPivot);
 
   if (tier === 1) {
     // WG-101: Standard flat straight double-element wing + boxy endplates
     const mainGeo = createAirfoilExtrude(0.32, 0.042, 1.38, 0.012, 0.008);
     const main = new THREE.Mesh(mainGeo, wingMat);
-    main.position.set(1.88, 0.115, 0);
+    main.position.set(1.88 + noseOffset - pivotX, 0.115 - pivotY, 0);
     main.castShadow = true;
     main.receiveShadow = true;
-    group.add(main);
+    wingPivot.add(main);
 
     const flapGeo = createAirfoilExtrude(0.18, 0.026, 1.32, 0.015, 0.006);
     const flap = new THREE.Mesh(flapGeo, accentMat);
-    flap.position.set(1.74, 0.185, 0);
+    flap.position.set(1.74 + noseOffset - pivotX, 0.185 - pivotY, 0);
     flap.rotation.z = -0.24;
     flap.castShadow = true;
-    group.add(flap);
+    wingPivot.add(flap);
 
     const epShape = new THREE.Shape();
     epShape.moveTo(0.22, -0.02);
@@ -980,9 +1279,9 @@ function buildFrontWing(
     });
     for (const side of [-1, 1]) {
       const ep = new THREE.Mesh(epGeo, bodyMat);
-      ep.position.set(1.84, 0.09, side * 0.69 - 0.016);
+      ep.position.set(1.84 + noseOffset - pivotX, 0.09 - pivotY, side * 0.69 - 0.016);
       ep.castShadow = true;
-      group.add(ep);
+      wingPivot.add(ep);
     }
     return group;
   }
@@ -999,10 +1298,10 @@ function buildFrontWing(
     const mainGeo = new THREE.TubeGeometry(archCurve, 34, 0.048, 12, false);
     const main = new THREE.Mesh(mainGeo, wingMat);
     main.scale.set(2.2, 0.46, 1.0);
-    main.position.set(1.90, 0.112, 0);
+    main.position.set(1.90 + noseOffset - pivotX, 0.112 - pivotY, 0);
     main.castShadow = true;
     main.receiveShadow = true;
-    group.add(main);
+    wingPivot.add(main);
 
     // Swept leading edge blade accent
     const trimCurve = new THREE.CatmullRomCurve3([
@@ -1015,8 +1314,8 @@ function buildFrontWing(
     const trimGeo = new THREE.TubeGeometry(trimCurve, 28, 0.014, 8, false);
     const trim = new THREE.Mesh(trimGeo, stripeMat);
     trim.scale.set(1.0, 0.55, 1.0);
-    trim.position.set(1.99, 0.122, 0);
-    group.add(trim);
+    trim.position.set(1.99 + noseOffset - pivotX, 0.122 - pivotY, 0);
+    wingPivot.add(trim);
 
     // Integrated full-height curved front-wheel fairings
     const fairingShape = new THREE.Shape();
@@ -1037,11 +1336,11 @@ function buildFrontWing(
 
     for (const side of [-1, 1]) {
       const f = new THREE.Mesh(fairingGeo, bodyMat);
-      f.position.set(1.74, 0.092, side * 0.70);
+      f.position.set(1.74 + noseOffset - pivotX, 0.092 - pivotY, side * 0.70);
       f.rotation.y = side * -0.08;
       f.castShadow = true;
       f.receiveShadow = true;
-      group.add(f);
+      wingPivot.add(f);
     }
     return group;
   }
@@ -1057,9 +1356,9 @@ function buildFrontWing(
   const mainGeo = new THREE.TubeGeometry(wingCurve, 36, 0.05, 12, false);
   const main = new THREE.Mesh(mainGeo, carbonMat);
   main.scale.set(2.15, 0.42, 1.0);
-  main.position.set(1.94, 0.105, 0);
+  main.position.set(1.94 + noseOffset - pivotX, 0.105 - pivotY, 0);
   main.castShadow = true;
-  group.add(main);
+  wingPivot.add(main);
 
   // Upper slotted aero flap with gold leading strip
   const upperCurve = new THREE.CatmullRomCurve3([
@@ -1072,17 +1371,17 @@ function buildFrontWing(
   const upperGeo = new THREE.TubeGeometry(upperCurve, 30, 0.024, 10, false);
   const upper = new THREE.Mesh(upperGeo, stripeMat);
   upper.scale.set(1.45, 0.45, 1.0);
-  upper.position.set(1.83, 0.165, 0);
+  upper.position.set(1.83 + noseOffset - pivotX, 0.165 - pivotY, 0);
   upper.castShadow = true;
-  group.add(upper);
+  wingPivot.add(upper);
 
   // Venturi central tunnel strakes
   const strakeGeo = new THREE.BoxGeometry(0.32, 0.075, 0.016);
   for (const zOff of [-0.24, -0.14, 0.14, 0.24]) {
     const strake = new THREE.Mesh(strakeGeo, carbonMat);
-    strake.position.set(1.84, 0.115, zOff);
+    strake.position.set(1.84 + noseOffset - pivotX, 0.115 - pivotY, zOff);
     strake.rotation.y = zOff < 0 ? 0.14 : -0.14;
-    group.add(strake);
+    wingPivot.add(strake);
   }
 
   // Sculpted boomerang endplates
@@ -1104,18 +1403,18 @@ function buildFrontWing(
 
   for (const side of [-1, 1]) {
     const ep = new THREE.Mesh(epGeo, carbonMat);
-    ep.position.set(1.74, 0.085, side * 0.74);
+    ep.position.set(1.74 + noseOffset - pivotX, 0.085 - pivotY, side * 0.74);
     ep.rotation.y = side * -0.14;
     ep.rotation.x = side * 0.08;
     ep.castShadow = true;
-    group.add(ep);
+    wingPivot.add(ep);
 
     // Subtle brass dive-plane lip
     const diveGeo = new THREE.BoxGeometry(0.20, 0.014, 0.08);
     const dive = new THREE.Mesh(diveGeo, stripeMat);
-    dive.position.set(1.78, 0.21, side * 0.77);
+    dive.position.set(1.78 + noseOffset - pivotX, 0.21 - pivotY, side * 0.77);
     dive.rotation.z = -0.22;
-    group.add(dive);
+    wingPivot.add(dive);
   }
 
   return group;
@@ -1124,10 +1423,12 @@ function buildFrontWing(
 function buildSidepodsAndRearWing(
   tier: 1 | 2 | 3,
   bodyMat: THREE.Material,
+  sidepodMat: THREE.Material,
   accentMat: THREE.Material,
   stripeMat: THREE.Material,
   darkTrimMat: THREE.Material,
   carbonMat: THREE.Material,
+  wingPitch: number,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = `sidepods_rear_t${tier}`;
@@ -1172,7 +1473,7 @@ function buildSidepodsAndRearWing(
         { x: -0.92, centerY: 0.29, halfWidth: 0.085, topHeight: 0.08, bottomDrop: 0.09, shoulderPower: 1.0, bottomPower: 0.85 },
       ];
       const podGeo = createLoftedBodyGeometry(podStations, 24);
-      const pod = new THREE.Mesh(podGeo, bodyMat);
+      const pod = new THREE.Mesh(podGeo, sidepodMat);
       pod.position.z = side * 0.415;
       pod.castShadow = true;
       pod.receiveShadow = true;
@@ -1202,7 +1503,7 @@ function buildSidepodsAndRearWing(
         { x: -0.94, centerY: 0.28, halfWidth: 0.05, topHeight: 0.055, bottomDrop: 0.065, shoulderPower: 1.05, bottomPower: 0.95 },
       ];
       const podGeo = createLoftedBodyGeometry(podStations, 26);
-      const pod = new THREE.Mesh(podGeo, bodyMat);
+      const pod = new THREE.Mesh(podGeo, sidepodMat);
       pod.position.z = side * 0.39;
       pod.castShadow = true;
       pod.receiveShadow = true;
@@ -1275,14 +1576,14 @@ function buildSidepodsAndRearWing(
   );
   const rwMain = new THREE.Mesh(mainGeo, tier === 3 ? carbonMat : bodyMat);
   rwMain.position.set(rwX, rwY, 0);
-  rwMain.rotation.z = tier === 1 ? -0.10 : -0.16;
+  rwMain.rotation.z = (tier === 1 ? -0.10 : -0.16) + wingPitch;
   rwMain.castShadow = true;
   rearWingGroup.add(rwMain);
 
   const drsGeo = createAirfoilExtrude(0.16, 0.024, rwSpan - 0.04, 0.018, 0.006);
   const rwDrs = new THREE.Mesh(drsGeo, tier === 2 ? accentMat : stripeMat);
   rwDrs.position.set(rwX - 0.10, rwY + 0.095, 0);
-  rwDrs.rotation.z = -0.32;
+  rwDrs.rotation.z = -0.32 + wingPitch * 1.15;
   rwDrs.castShadow = true;
   rearWingGroup.add(rwDrs);
 
@@ -1515,9 +1816,15 @@ function buildWheelsAndAxles(tier: 1 | 2 | 3, brassMat: THREE.Material): THREE.G
   return group;
 }
 
-function buildTungstenBallastBlock(brassMat: THREE.Material): THREE.Group {
+function buildTungstenBallastBlock(
+  brassMat: THREE.Material,
+  ballastShift: number,
+): THREE.Group {
   const group = new THREE.Group();
   group.name = 'tungsten_ballast_block';
+
+  const shiftX = clampVal(ballastShift * 0.14, -0.26, 0.38);
+  const scaleFactor = clampVal(1 + ballastShift * 0.12, 0.78, 1.32);
 
   const tungstenMat = new THREE.MeshStandardMaterial({
     color: 0x373c44,
@@ -1563,7 +1870,139 @@ function buildTungstenBallastBlock(brassMat: THREE.Material): THREE.Group {
     }
   }
 
+  group.position.x = shiftX;
+  group.scale.set(scaleFactor, 1, 0.9 + scaleFactor * 0.1);
   return group;
+}
+
+const CFD_STOPS: Array<{ t: number; color: THREE.Color }> = [
+  { t: 0.0, color: new THREE.Color('#1e3a8a') },
+  { t: 0.22, color: new THREE.Color('#06b6d4') },
+  { t: 0.46, color: new THREE.Color('#22c55e') },
+  { t: 0.66, color: new THREE.Color('#eab308') },
+  { t: 0.84, color: new THREE.Color('#f59e0b') },
+  { t: 1.0, color: new THREE.Color('#ef4444') },
+];
+
+function sampleCfdColor(t: number, out: THREE.Color): void {
+  const clamped = clampVal(t, 0, 1);
+  for (let i = 0; i < CFD_STOPS.length - 1; i++) {
+    const a = CFD_STOPS[i];
+    const b = CFD_STOPS[i + 1];
+    if (clamped >= a.t && clamped <= b.t) {
+      const local = (clamped - a.t) / Math.max(0.0001, b.t - a.t);
+      out.copy(a.color).lerp(b.color, local);
+      return;
+    }
+  }
+  out.copy(CFD_STOPS[CFD_STOPS.length - 1].color);
+}
+
+function applyCfdHeatmap(
+  carGroup: THREE.Group,
+  aero: number,
+  tiers: TierConfig,
+): void {
+  carGroup.updateMatrixWorld(true);
+
+  const cfdMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.36,
+    metalness: 0.1,
+  });
+
+  const aeroFactor = clampVal(
+    (aero - 20) / 65 + (tiers.wingTier + tiers.sidepodTier + tiers.wheelsTier - 3) * 0.08,
+    0,
+    1,
+  );
+
+  const worldPos = new THREE.Vector3();
+  const worldNormal = new THREE.Vector3();
+  const normalMatrix = new THREE.Matrix3();
+  const tmpColor = new THREE.Color();
+  const replacedMaterials = new Set<THREE.Material>();
+
+  const targetRoots = carGroup.children.filter(
+    (child) =>
+      child.name === 'car_fuselage' ||
+      child.name.startsWith('front_wing_') ||
+      child.name.startsWith('sidepods_rear_') ||
+      child.name.startsWith('wheels_') ||
+      child.name === 'tungsten_ballast_block',
+  );
+
+  for (const root of targetRoots) {
+    const isWheelGroup = root.name.startsWith('wheels_');
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+
+      const prevMat = obj.material;
+      if (Array.isArray(prevMat)) {
+        for (const m of prevMat) replacedMaterials.add(m);
+      } else if (prevMat) {
+        replacedMaterials.add(prevMat);
+      }
+
+      const geom = obj.geometry.clone();
+      obj.geometry = geom;
+      if (!geom.getAttribute('normal')) {
+        geom.computeVertexNormals();
+      }
+      const posAttr = geom.getAttribute('position');
+      const normAttr = geom.getAttribute('normal');
+      if (!posAttr) return;
+
+      normalMatrix.getNormalMatrix(obj.matrixWorld);
+      const colors = new Float32Array(posAttr.count * 3);
+
+      for (let i = 0; i < posAttr.count; i++) {
+        worldPos.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrixWorld);
+        if (normAttr) {
+          worldNormal.fromBufferAttribute(normAttr, i).applyMatrix3(normalMatrix).normalize();
+        } else {
+          worldNormal.set(1, 0, 0);
+        }
+
+        const xNorm = clampVal((worldPos.x + 2.05) / 4.3, 0, 1);
+        const stagnation =
+          Math.max(0, worldNormal.x) * 0.28 + (worldPos.y < 0.22 && xNorm > 0.72 ? 0.14 : 0);
+        const t = clampVal(
+          xNorm * 0.76 +
+            stagnation * (1.15 - aeroFactor * 0.32) +
+            aeroFactor * 0.06 -
+            (isWheelGroup ? 0.18 : 0),
+          0,
+          1,
+        );
+        sampleCfdColor(t, tmpColor);
+        colors[i * 3] = tmpColor.r;
+        colors[i * 3 + 1] = tmpColor.g;
+        colors[i * 3 + 2] = tmpColor.b;
+      }
+
+      geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      obj.material = cfdMat;
+    });
+  }
+
+  // Dispose replaced materials & textures not shared elsewhere
+  const activeMaterials = new Set<THREE.Material>();
+  carGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      if (Array.isArray(obj.material)) {
+        for (const m of obj.material) activeMaterials.add(m);
+      } else if (obj.material) {
+        activeMaterials.add(obj.material);
+      }
+    }
+  });
+  const disposedTex = new Set<THREE.Texture>();
+  for (const m of replacedMaterials) {
+    if (!activeMaterials.has(m)) {
+      disposeMaterial(m, disposedTex);
+    }
+  }
 }
 
 function buildAirflowStreamlines(
@@ -1584,9 +2023,10 @@ function buildAirflowStreamlines(
   const softTex = createAirflowTexture('rgba(186, 230, 253, 0.58)', 'rgba(255, 255, 255, 0.78)');
   const goldTex = createAirflowTexture('rgba(218, 174, 82, 0.74)', 'rgba(255, 236, 180, 0.86)');
 
-  const makeMat = (tex: THREE.CanvasTexture, opacity: number) =>
+  const makeMat = (tex: THREE.CanvasTexture | null, colorHex: number, opacity: number) =>
     new THREE.MeshBasicMaterial({
       map: tex,
+      color: tex ? 0xffffff : colorHex,
       transparent: true,
       opacity,
       depthWrite: false,
@@ -1594,9 +2034,9 @@ function buildAirflowStreamlines(
       side: THREE.DoubleSide,
     });
 
-  const skyMat = makeMat(skyTex, 0.86);
-  const softMat = makeMat(softTex, 0.7);
-  const goldMat = makeMat(goldTex, 0.78);
+  const skyMat = makeMat(skyTex, 0x38bdf8, 0.86);
+  const softMat = makeMat(softTex, 0xbae6fd, 0.7);
+  const goldMat = makeMat(goldTex, 0xdaae52, 0.78);
 
   const streamlineDefs: { points: THREE.Vector3[]; mat: THREE.Material; radius: number }[] = [
     // Centerline upper canopy streamline (flows cleanly over Halo & CO2 chamber)
@@ -1664,24 +2104,38 @@ function buildAirflowStreamlines(
   }
 
   const speedMult = 0.62 + tightness * 0.55;
+  const textures: { tex: THREE.CanvasTexture; speed: number }[] = [];
+  if (skyTex) textures.push({ tex: skyTex, speed: 1.05 * speedMult });
+  if (softTex) textures.push({ tex: softTex, speed: 0.9 * speedMult });
+  if (goldTex) textures.push({ tex: goldTex, speed: 1.32 * speedMult });
   return {
     group,
-    textures: [
-      { tex: skyTex, speed: 1.05 * speedMult },
-      { tex: softTex, speed: 0.9 * speedMult },
-      { tex: goldTex, speed: 1.32 * speedMult },
-    ],
+    textures,
   };
 }
 
 export function buildCar3D(config: Car3DConfig): Car3DHandle {
   const tiers = resolveCarTierConfig(config);
+  const livery = sanitizeLivery(config.livery);
+  const tuning = sanitizeTuning(config.tuning);
+  const sponsorDecals = (config.sponsorDecals ?? []).slice(0, 2);
+  const cfdHeatmap = Boolean(config.cfdHeatmap);
+
+  const noseOffset = tuning.noseLength * 0.10;
+  const wingPitch = tuning.wingAngle * 0.045;
+
   const group = new THREE.Group();
   group.name = 'stem_racing_car_v3d';
 
-  const { bodyMat, accentMat, stripeMat, darkTrimMat, carbonMat, brassMat } = createBodyMaterials(
-    tiers.coatingTier,
-  );
+  const {
+    bodyMat,
+    sidepodMat,
+    accentMat,
+    stripeMat,
+    darkTrimMat,
+    carbonMat,
+    brassMat,
+  } = createBodyMaterials(tiers.coatingTier, livery, sponsorDecals, cfdHeatmap);
 
   const fuselage = buildFuselage(
     tiers.sidepodTier,
@@ -1691,6 +2145,7 @@ export function buildCar3D(config: Car3DConfig): Car3DHandle {
     darkTrimMat,
     carbonMat,
     tiers.isWorldSpec,
+    noseOffset,
   );
   group.add(fuselage);
 
@@ -1704,26 +2159,34 @@ export function buildCar3D(config: Car3DConfig): Car3DHandle {
     stripeMat,
     darkTrimMat,
     carbonMat,
+    noseOffset,
+    wingPitch,
   );
   group.add(frontWing);
 
   const sidepodsAndRear = buildSidepodsAndRearWing(
     tiers.sidepodTier,
     bodyMat,
+    sidepodMat,
     accentMat,
     stripeMat,
     darkTrimMat,
     carbonMat,
+    wingPitch,
   );
   group.add(sidepodsAndRear);
 
   const wheels = buildWheelsAndAxles(tiers.wheelsTier, brassMat);
   group.add(wheels);
 
-  // Precision tungsten ballast block exclusively mounted on coating_t3
-  if (tiers.coatingTier === 3) {
-    const ballast = buildTungstenBallastBlock(brassMat);
+  // Precision tungsten ballast block mounted on coating_t3 or positive ballastShift
+  if (tiers.coatingTier === 3 || tuning.ballastShift > 0.05) {
+    const ballast = buildTungstenBallastBlock(brassMat, tuning.ballastShift);
     group.add(ballast);
+  }
+
+  if (cfdHeatmap) {
+    applyCfdHeatmap(group, config.aero, tiers);
   }
 
   // Animated wind-tunnel airflow streamlines (zero text labels inside tubes)
@@ -1736,9 +2199,9 @@ export function buildCar3D(config: Car3DConfig): Car3DHandle {
     updateAirflow: (dt: number, elapsed: number, reducedMotion: boolean) => {
       if (!airflow.group.visible) return;
       if (reducedMotion) {
-        airflow.textures[0].tex.offset.x = 0;
-        airflow.textures[1].tex.offset.x = 0.25;
-        airflow.textures[2].tex.offset.x = 0.5;
+        for (let i = 0; i < airflow.textures.length; i++) {
+          airflow.textures[i].tex.offset.x = (i * 0.25) % 1;
+        }
         return;
       }
       for (let i = 0; i < airflow.textures.length; i++) {

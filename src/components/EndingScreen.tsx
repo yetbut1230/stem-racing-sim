@@ -1,8 +1,12 @@
+import { useCallback, useRef, useState } from 'react';
 import { ACHIEVEMENTS } from '../data/achievements.ts';
+import { SPONSOR_CONTRACTS } from '../data/sponsors.ts';
+import { exportSeasonPosterPng } from '../engine/posterExport.ts';
 import { determineEnding, STAT_LABELS } from '../engine/simulation.ts';
+import { sound } from '../engine/sound.ts';
+import { CarShowcaseStage } from './CarShowcaseStage.tsx';
 import { ConfettiBurst } from './ConfettiBurst.tsx';
 import {
-  CarProfileGraphic,
   CrewAvatarGraphic,
   StatIcon,
   TrophyGraphic,
@@ -29,6 +33,14 @@ export function EndingScreen({
   onRestart,
   onOpenTrophyWall,
 }: EndingScreenProps) {
+  const captureSnapshotRef = useRef<(() => string | null) | null>(null);
+  const [exportingPoster, setExportingPoster] = useState(false);
+  const [posterExported, setPosterExported] = useState(false);
+
+  const handleSnapshotReady = useCallback((capture: () => string | null) => {
+    captureSnapshotRef.current = capture;
+  }, []);
+
   const ending = determineEnding(state);
   const allAwards = Array.from(
     new Set([
@@ -43,6 +55,37 @@ export function EndingScreen({
   const newlyUnlocked = (state.newAchievements ?? [])
     .map((id) => ACHIEVEMENTS.find((a) => a.id === id))
     .filter((a): a is NonNullable<typeof a> => Boolean(a));
+
+  const sponsorDecals = Array.from(
+    new Set([
+      ...(state.activeSponsors ?? [])
+        .filter((s) => s.status !== 'failed')
+        .map((s) => s.contractId),
+      ...(state.completedSponsorIds ?? []),
+    ])
+  )
+    .map((id) => SPONSOR_CONTRACTS.find((c) => c.id === id)?.shortCode)
+    .filter((code): code is string => Boolean(code))
+    .slice(0, 2);
+
+  const handleExportPoster = async () => {
+    if (exportingPoster) return;
+    setExportingPoster(true);
+    try {
+      const snapshotDataUrl = captureSnapshotRef.current?.() ?? null;
+      await exportSeasonPosterPng({
+        state,
+        ending,
+        snapshotDataUrl,
+        bestTime: bestTime < 9 ? bestTime : 0,
+        awards: allAwards,
+      });
+      sound.play('shutter');
+      setPosterExported(true);
+    } finally {
+      setExportingPoster(false);
+    }
+  };
 
   return (
     <div className="panel" style={{ maxWidth: 880, margin: '0 auto', position: 'relative' }}>
@@ -95,13 +138,17 @@ export function EndingScreen({
         <div style={{ fontSize: 12.5, fontWeight: 800, color: '#d7ebe4', marginBottom: 4 }}>
           {state.teamName} 終局實車檔案（{state.carVersion}）
         </div>
-        <CarProfileGraphic
+        <CarShowcaseStage
           aero={state.stats.aero}
           mfg={state.stats.mfg}
           carWeight={state.carWeight}
           flags={state.flags}
           equippedParts={state.equippedParts}
           carVersion={state.carVersion}
+          livery={state.livery}
+          tuning={state.tuning}
+          sponsorDecals={sponsorDecals}
+          onSnapshotReady={handleSnapshotReady}
         />
       </div>
 
@@ -220,13 +267,26 @@ export function EndingScreen({
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
         <button type="button" className="btn btn-primary" onClick={onRestart}>
           重開新賽季
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={exportingPoster}
+          onClick={() => void handleExportPoster()}
+        >
+          {exportingPoster ? '產生海報中...' : '下載賽季戰報海報 (PNG)'}
         </button>
         <button type="button" className="btn" onClick={onOpenTrophyWall}>
           查看成就貼紙牆與最速榜
         </button>
+        {posterExported && (
+          <span className="tag tag-ok" role="status">
+            <UiIcon name="check" size={12} /> 海報已下載
+          </span>
+        )}
       </div>
     </div>
   );

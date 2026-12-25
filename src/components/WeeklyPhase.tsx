@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { CAR_PARTS } from '../data/parts.ts';
+import { SPONSOR_CONTRACTS } from '../data/sponsors.ts';
 import {
   canUnlockPart,
   estimateTrackTime,
+  findCardCombo,
   getActionCost,
   getCrewMood,
   getStationBonusInfo,
@@ -21,8 +23,12 @@ import {
   UiIcon,
 } from './Graphics.tsx';
 import { GaragePanel } from './GaragePanel.tsx';
+import { SponsorsRivalsPanel } from './SponsorsRivalsPanel.tsx';
+import { StudioCustomPanel } from './StudioCustomPanel.tsx';
 import type {
+  CarTuning,
   GameState,
+  LiveryConfig,
   PartSlot,
   StatKey,
   Stats,
@@ -37,10 +43,15 @@ interface WeeklyPhaseProps {
   onClearActions: () => void;
   onConfirmWeek: () => void;
   onEquipPart: (partId: string) => void;
+  onUpdateLivery: (patch: Partial<LiveryConfig>) => void;
+  onUpdateTuning: (patch: Partial<CarTuning>) => void;
+  onReassignCrew: (crewId: string, targetAction: WeeklyActionId) => void;
+  onTriggerOverdrive: (crewId: string) => void;
+  onSignSponsor: (contractId: string) => void;
   upgradeFlashKey?: number;
 }
 
-type MatTab = 'bench' | 'garage' | 'log';
+type MatTab = 'bench' | 'garage' | 'studio' | 'sponsors' | 'log';
 
 interface FlyingGhost {
   id: number;
@@ -110,7 +121,9 @@ function getLogClass(tag: string): string {
   if (tag.includes('MILESTONE')) return 'log-milestone';
   if (tag.includes('EVENT')) return 'log-event';
   if (tag.includes('RACE') || tag.includes('MIDSEASON')) return 'log-race';
-  if (tag.includes('WORLD') || tag.includes('GARAGE')) return 'log-world';
+  if (tag.includes('WORLD') || tag.includes('GARAGE') || tag.includes('OVERDRIVE')) {
+    return 'log-world';
+  }
   return 'log-action';
 }
 
@@ -122,6 +135,10 @@ function getLogTagLabel(tag: string): string {
   if (tag.includes('RACE')) return '正式決賽';
   if (tag.includes('MILESTONE')) return '工程節點';
   if (tag.includes('EVENT')) return '突發狀況';
+  if (tag.includes('COMBO')) return '雙卡連招';
+  if (tag.includes('OVERDRIVE')) return '王牌覺醒';
+  if (tag.includes('SPONSOR')) return '贊助合約';
+  if (tag.includes('CREW')) return '隊員調派';
   return '工坊排程';
 }
 
@@ -215,6 +232,11 @@ export function WeeklyPhase({
   onClearActions,
   onConfirmWeek,
   onEquipPart,
+  onUpdateLivery,
+  onUpdateTuning,
+  onReassignCrew,
+  onTriggerOverdrive,
+  onSignSponsor,
   upgradeFlashKey = 0,
 }: WeeklyPhaseProps) {
   const [matTab, setMatTab] = useState<MatTab>('bench');
@@ -415,6 +437,13 @@ export function WeeklyPhase({
   });
 
   const isReady = selectedActions.length === 2;
+  const activeCombo = findCardCombo(selectedActions);
+  const activeSponsorDecals = (state.activeSponsors ?? [])
+    .filter((s) => s.status === 'active')
+    .map((s) => SPONSOR_CONTRACTS.find((c) => c.id === s.contractId)?.shortCode)
+    .filter((code): code is string => Boolean(code));
+  const activeSponsorCount = activeSponsorDecals.length;
+
   const estTime = estimateTrackTime(state);
   const avgStat =
     Math.round(
@@ -453,7 +482,7 @@ export function WeeklyPhase({
                 }}
               >
                 <UiIcon name="spark" size={14} />
-                <span>工坊主桌</span>
+                <span>工坊展台</span>
               </button>
               <button
                 type="button"
@@ -466,9 +495,38 @@ export function WeeklyPhase({
                 }}
               >
                 <UiIcon name="wrench" size={14} />
-                <span>車庫零件卡（{state.carVersion}）</span>
+                <span>車庫藍圖（{state.carVersion}）</span>
                 {readyPartsCount > 0 && (
-                  <span className="tab-alert-dot">{readyPartsCount} 可升</span>
+                  <span className="tab-alert-dot">{readyPartsCount}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={matTab === 'studio'}
+                className={`mat-tab-btn ${matTab === 'studio' ? 'active' : ''}`}
+                onClick={() => {
+                  sound.play('click');
+                  setMatTab('studio');
+                }}
+              >
+                <UiIcon name="star" size={14} />
+                <span>塗裝調校</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={matTab === 'sponsors'}
+                className={`mat-tab-btn ${matTab === 'sponsors' ? 'active' : ''}`}
+                onClick={() => {
+                  sound.play('click');
+                  setMatTab('sponsors');
+                }}
+              >
+                <UiIcon name="trophy" size={14} />
+                <span>贊助宿敵</span>
+                {activeSponsorCount > 0 && (
+                  <span className="tab-alert-dot">{activeSponsorCount}/2</span>
                 )}
               </button>
               <button
@@ -482,12 +540,12 @@ export function WeeklyPhase({
                 }}
               >
                 <UiIcon name="notebook" size={14} />
-                <span>工坊筆記本（{state.log.length}）</span>
+                <span>日誌（{state.log.length}）</span>
               </button>
             </div>
 
-            <span style={{ fontSize: 12, fontWeight: 700, color: '#d7ebe4' }}>
-              第 {state.week} 週放學工作實況
+            <span className="mat-week-pill tabular">
+              第 {state.week} 週
             </span>
           </div>
 
@@ -534,6 +592,9 @@ export function WeeklyPhase({
                       equippedParts={state.equippedParts}
                       carVersion={state.carVersion}
                       upgradeKey={upgradeFlashKey}
+                      livery={state.livery}
+                      tuning={state.tuning}
+                      sponsorDecals={activeSponsorDecals}
                     />
                     <div className="mat-ruler-ticks" aria-hidden="true" />
                   </div>
@@ -591,12 +652,29 @@ export function WeeklyPhase({
                   lastEquippedPartId={lastEquippedPartId}
                   activeIdx={activeCrewIdx}
                   onSelectIdx={setActiveCrewIdx}
+                  onReassignCrew={onReassignCrew}
+                  onTriggerOverdrive={onTriggerOverdrive}
                 />
               </>
             )}
 
             {matTab === 'garage' && (
               <GaragePanel state={state} onEquipPart={handleEquipPartAndFocus} />
+            )}
+
+            {matTab === 'studio' && (
+              <StudioCustomPanel
+                state={state}
+                onUpdateLivery={onUpdateLivery}
+                onUpdateTuning={onUpdateTuning}
+              />
+            )}
+
+            {matTab === 'sponsors' && (
+              <SponsorsRivalsPanel
+                state={state}
+                onSignSponsor={onSignSponsor}
+              />
             )}
 
             {matTab === 'log' && (
@@ -696,6 +774,18 @@ export function WeeklyPhase({
             })}
 
             <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {activeCombo && (
+                <div className="clipboard-combo-box">
+                  <div className="clipboard-combo-title">
+                    <UiIcon name="spark" size={13} />
+                    <span>連招：{activeCombo.name}</span>
+                  </div>
+                  <div className="clipboard-combo-bonus tabular">
+                    {activeCombo.badgeText}
+                  </div>
+                </div>
+              )}
+
               <button
                 type="button"
                 className="btn-craft"
@@ -736,6 +826,34 @@ export function WeeklyPhase({
           <span className="tag tag-gold tabular">已選 {selectedActions.length} / 2 張</span>
         </div>
 
+        <div
+          className={`combo-ribbon ${
+            activeCombo ? 'is-active' : selectedActions.length === 2 ? 'is-standard' : 'is-hint'
+          }`}
+          role="status"
+        >
+          {activeCombo ? (
+            <>
+              <div className="combo-ribbon-left">
+                <span className="combo-ribbon-pill">
+                  <UiIcon name="spark" size={12} /> 聯動觸發
+                </span>
+                <strong className="combo-ribbon-name">{activeCombo.name}</strong>
+              </div>
+              <span className="combo-ribbon-desc">{activeCombo.description}</span>
+              <span className="combo-ribbon-bonus tabular">{activeCombo.badgeText}</span>
+            </>
+          ) : selectedActions.length === 2 ? (
+            <span className="combo-ribbon-desc">
+              標準雙時段排程：兩項工作將依序獨立結算。
+            </span>
+          ) : (
+            <span className="combo-ribbon-desc">
+              選出 2 張手牌即可觸發對應雙卡連招加成（支援兩張相同牌或特定工程組合）。
+            </span>
+          )}
+        </div>
+
         <div key={`deal-${state.week}`} className="fanned-hand-row">
           {WEEKLY_ACTIONS.map((act, idx) => {
             const cost = getActionCost(state, act.id);
@@ -748,6 +866,7 @@ export function WeeklyPhase({
                   ? '免費'
                   : `-HK$${cost}`;
             const isCaught = caughtCard?.id === act.id;
+            const isComboLit = Boolean(activeCombo && slotBadge);
 
             return (
               <button
@@ -757,8 +876,8 @@ export function WeeklyPhase({
                 }}
                 type="button"
                 className={`action-playing-card ${slotBadge ? 'picked' : ''} ${
-                  isCaught ? 'card-caught' : ''
-                }`}
+                  isComboLit ? 'combo-lit' : ''
+                } ${isCaught ? 'card-caught' : ''}`}
                 style={
                   {
                     '--card-idx': idx,

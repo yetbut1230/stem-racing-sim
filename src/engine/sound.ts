@@ -9,7 +9,12 @@ export type SoundKind =
   | 'beep'
   | 'go'
   | 'launch'
-  | 'fanfare';
+  | 'fanfare'
+  | 'combo'
+  | 'contract'
+  | 'bondUp'
+  | 'paint'
+  | 'shutter';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -133,6 +138,30 @@ class SoundEngine {
         this.tone(659, 0.12, 'triangle', 0.08, 0.1);
         this.tone(784, 0.12, 'triangle', 0.08, 0.2);
         this.tone(1046, 0.34, 'triangle', 0.1, 0.32);
+        break;
+      case 'combo':
+        this.tone(587, 0.09, 'triangle', 0.075, 0);
+        this.tone(784, 0.1, 'triangle', 0.08, 0.07);
+        this.tone(1175, 0.18, 'triangle', 0.085, 0.15);
+        break;
+      case 'contract':
+        this.tone(392, 0.08, 'sine', 0.07, 0);
+        this.tone(587, 0.09, 'triangle', 0.07, 0.07);
+        this.tone(880, 0.16, 'triangle', 0.08, 0.14);
+        break;
+      case 'bondUp':
+        this.tone(523, 0.1, 'sine', 0.07, 0);
+        this.tone(659, 0.1, 'sine', 0.07, 0.08);
+        this.tone(784, 0.11, 'sine', 0.075, 0.16);
+        this.tone(988, 0.22, 'triangle', 0.08, 0.24);
+        break;
+      case 'paint':
+        this.tone(680, 0.045, 'sine', 0.045, 0);
+        this.tone(920, 0.055, 'triangle', 0.04, 0.03);
+        break;
+      case 'shutter':
+        this.tone(1240, 0.03, 'square', 0.055, 0);
+        this.tone(480, 0.045, 'triangle', 0.06, 0.035);
         break;
     }
   }

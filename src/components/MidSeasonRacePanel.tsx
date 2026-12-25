@@ -11,6 +11,22 @@ interface MidSeasonRacePanelProps {
 
 type Phase = 'idle' | 'countdown' | 'go' | 'running' | 'done';
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function computeInstantSpeedMs(trackTimeSec: number, progress: number): number {
+  const avgSpeed = 20 / Math.max(0.5, trackTimeSec);
+  if (progress <= 0) return 0;
+  if (progress < 0.72) {
+    const t = progress / 0.72;
+    return avgSpeed * (0.45 + 0.79 * Math.sin((t * Math.PI) / 2));
+  }
+  const coastT = (progress - 0.72) / 0.28;
+  return avgSpeed * (1.24 - 0.14 * coastT);
+}
+
 export function MidSeasonRacePanel({ state, onFinish }: MidSeasonRacePanelProps) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [litLights, setLitLights] = useState(0);
@@ -18,6 +34,11 @@ export function MidSeasonRacePanel({ state, onFinish }: MidSeasonRacePanelProps)
   const [playerProgress, setPlayerProgress] = useState(0);
   const [rivalProgress, setRivalProgress] = useState(0);
   const [playerTime, setPlayerTime] = useState(0);
+  const [playerTrackTime, setPlayerTrackTime] = useState(0);
+  const [playerReaction, setPlayerReaction] = useState(0);
+  const [liveSpeedMs, setLiveSpeedMs] = useState(0);
+  const [liveGapSec, setLiveGapSec] = useState(0);
+  const [shutterFlash, setShutterFlash] = useState(false);
 
   const rivalTime = useMemo(
     () => Number((1.135 + Math.random() * 0.055).toFixed(3)),
@@ -44,8 +65,33 @@ export function MidSeasonRacePanel({ state, onFinish }: MidSeasonRacePanelProps)
     (rtSec: number, isJump: boolean) => {
       const calc = calculateTrackTime(state, rtSec, isJump);
       setPlayerTime(calc.combinedTime);
+      setPlayerTrackTime(calc.trackTime);
+      setPlayerReaction(calc.effectiveReaction);
+      setLiveSpeedMs(0);
+      setLiveGapSec(0);
       setPhase('running');
       sound.play('launch');
+
+      const finishRace = () => {
+        setPlayerProgress(1);
+        setRivalProgress(1);
+        setLiveSpeedMs(20 / Math.max(0.5, calc.trackTime));
+        setLiveGapSec(calc.combinedTime - rivalTime);
+        setPhase('done');
+        sound.play('shutter');
+        sound.play(calc.combinedTime <= rivalTime ? 'success' : 'fail');
+        if (!prefersReducedMotion()) {
+          setShutterFlash(true);
+          const flashTimer = window.setTimeout(() => setShutterFlash(false), 300);
+          timersRef.current.push(flashTimer);
+        }
+      };
+
+      if (prefersReducedMotion()) {
+        const doneTimer = window.setTimeout(finishRace, 120);
+        timersRef.current.push(doneTimer);
+        return;
+      }
 
       const maxDuration = Math.max(calc.combinedTime, rivalTime) * 1000;
       const start = performance.now();
@@ -54,15 +100,16 @@ export function MidSeasonRacePanel({ state, onFinish }: MidSeasonRacePanelProps)
         const elapsed = now - start;
         const pPlayer = Math.min(1, elapsed / (calc.combinedTime * 1000));
         const pRival = Math.min(1, elapsed / (rivalTime * 1000));
-        setPlayerProgress(1 - Math.pow(1 - pPlayer, 1.8));
-        setRivalProgress(1 - Math.pow(1 - pRival, 1.8));
+        const easedPlayer = 1 - Math.pow(1 - pPlayer, 1.8);
+        const easedRival = 1 - Math.pow(1 - pRival, 1.8);
+        setPlayerProgress(easedPlayer);
+        setRivalProgress(easedRival);
+        setLiveSpeedMs(computeInstantSpeedMs(calc.trackTime, easedPlayer));
+        setLiveGapSec((easedRival - easedPlayer) * Math.max(calc.combinedTime, rivalTime));
         if (elapsed < maxDuration) {
           rafRef.current = window.requestAnimationFrame(step);
         } else {
-          setPlayerProgress(1);
-          setRivalProgress(1);
-          setPhase('done');
-          sound.play(calc.combinedTime <= rivalTime ? 'success' : 'fail');
+          finishRace();
         }
       };
       rafRef.current = window.requestAnimationFrame(step);
@@ -75,6 +122,9 @@ export function MidSeasonRacePanel({ state, onFinish }: MidSeasonRacePanelProps)
     setJumpStart(false);
     setPlayerProgress(0);
     setRivalProgress(0);
+    setLiveSpeedMs(0);
+    setLiveGapSec(0);
+    setShutterFlash(false);
     setLitLights(0);
     setPhase('countdown');
 
@@ -124,9 +174,27 @@ export function MidSeasonRacePanel({ state, onFinish }: MidSeasonRacePanelProps)
   }, [phase, triggerLaunch]);
 
   const won = playerTime > 0 && playerTime <= rivalTime;
+  const finishGap = playerTime - rivalTime;
+  const absFinishGap = Math.abs(finishGap);
+  const closeFinish = phase === 'done' && absFinishGap < 0.035;
+  const gapForPhotoOffset = Math.max(-0.08, Math.min(0.08, finishGap));
+  const playerPhotoX = finishGap <= 0 ? 228 : Math.max(150, 228 - gapForPhotoOffset * 900);
+  const rivalPhotoX = finishGap > 0 ? 228 : Math.max(150, 228 + gapForPhotoOffset * 900);
+
+  const thrustText =
+    phase === 'idle' || phase === 'countdown' || phase === 'go'
+      ? 'CO2 氣瓶待機'
+      : phase === 'running'
+        ? `${liveGapSec <= 0 ? '領先' : '落後'} ${Math.abs(liveGapSec).toFixed(3)}s · ${
+            playerProgress < 0.72 ? 'CO2 推進' : '慣性滑行'
+          }`
+        : `${won ? '領先' : '落後'} ${absFinishGap.toFixed(3)}s`;
 
   return (
-    <div className="panel" style={{ borderTop: '4px solid #0284c7' }}>
+    <div
+      className={`panel ${shutterFlash ? 'shutter-flash' : ''}`}
+      style={{ borderTop: '4px solid #0284c7' }}
+    >
       <div className="section-header">
         <div>
           <span className="section-tag">第 8 週・校際模擬測速賽</span>
@@ -244,9 +312,11 @@ export function MidSeasonRacePanel({ state, onFinish }: MidSeasonRacePanelProps)
           <line x1="30" y1="47" x2="762" y2="47" stroke="#f5c84b" strokeWidth="2.5" />
           <g transform={`translate(${30 + playerProgress * 658}, 23)`}>
             <SprintCarSvg
-              bodyColor="#fbf6ec"
-              accentColor="#e05328"
+              bodyColor={state.livery?.primaryColor ?? '#fbf6ec'}
+              accentColor={state.livery?.accentColor ?? '#e05328'}
+              livery={state.livery}
               running={phase === 'running'}
+              thrustActive={phase === 'running' && playerProgress < 0.72}
             />
           </g>
 
@@ -260,14 +330,143 @@ export function MidSeasonRacePanel({ state, onFinish }: MidSeasonRacePanelProps)
               bodyColor="#94a3b8"
               accentColor="#475569"
               running={phase === 'running'}
+              thrustActive={phase === 'running' && rivalProgress < 0.72}
               isRival
             />
           </g>
         </svg>
       </div>
 
+      {/* 4-cell live 20m sprint telemetry strip */}
+      <div className="sprint-telemetry-strip summary-grid-4" style={{ marginBottom: 12 }}>
+        <div className="telemetry-cell panel-muted">
+          <div className="resource-label">反應時間</div>
+          <div className="telemetry-val mono" style={{ fontSize: 16, fontWeight: 900 }}>
+            {phase === 'running' || phase === 'done'
+              ? `${playerReaction.toFixed(3)}s`
+              : '--.---s'}
+          </div>
+          {jumpStart && (phase === 'running' || phase === 'done') && (
+            <div className="tabular" style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 800 }}>
+              偷跑 +0.250s
+            </div>
+          )}
+        </div>
+        <div className="telemetry-cell panel-muted">
+          <div className="resource-label">推進距離</div>
+          <div className="telemetry-val mono" style={{ fontSize: 16, fontWeight: 900 }}>
+            {(playerProgress * 20).toFixed(1)} m / 20.0 m
+          </div>
+        </div>
+        <div className="telemetry-cell panel-muted">
+          <div className="resource-label">即時車速</div>
+          <div className="telemetry-val mono" style={{ fontSize: 16, fontWeight: 900 }}>
+            {phase === 'running'
+              ? `${liveSpeedMs.toFixed(1)} m/s`
+              : phase === 'done'
+                ? `${(20 / Math.max(0.5, playerTrackTime)).toFixed(1)} m/s`
+                : '0.0 m/s'}
+          </div>
+        </div>
+        <div className="telemetry-cell panel-muted">
+          <div className="resource-label">即時秒差與推力</div>
+          <div
+            className="telemetry-val mono"
+            style={{
+              fontSize: 14,
+              fontWeight: 900,
+              color:
+                phase === 'done'
+                  ? won
+                    ? 'var(--ok)'
+                    : 'var(--danger)'
+                  : 'var(--ink)',
+            }}
+          >
+            {thrustText}
+          </div>
+        </div>
+      </div>
+
       {phase === 'done' && (
         <div style={{ marginTop: 14 }}>
+          <div
+            className="photo-finish-card panel-muted"
+            style={{
+              borderColor: 'var(--ink)',
+              background: 'var(--card-ivory)',
+              marginBottom: 12,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
+              <strong style={{ fontSize: 13.5 }}>
+                終點線高速攝影判讀 (Photo-Finish · 20.000m)
+              </strong>
+              <span className={`tag ${won ? 'tag-ok' : closeFinish ? 'tag-gold' : 'tag-danger'}`}>
+                {won ? 'WIN' : closeFinish ? 'CLOSE FINISH' : 'FINISH'}
+              </span>
+            </div>
+
+            <svg
+              viewBox="0 0 360 66"
+              width="100%"
+              height="66"
+              aria-label="終點線高速攝影定格圖"
+              style={{
+                background: '#1d4a3f',
+                borderRadius: 10,
+                border: '2px solid #2a211b',
+                display: 'block',
+                marginBottom: 8,
+              }}
+            >
+              <line x1="298" y1="4" x2="298" y2="62" stroke="#ef4444" strokeWidth="2" strokeDasharray="3 2" />
+              <text x="303" y="14" fontSize="9" fontWeight="800" fontFamily="Space Grotesk, sans-serif" fill="#fecaca">
+                20.000m
+              </text>
+              <line x1="12" y1="26" x2="348" y2="26" stroke="#f5c84b" strokeWidth="1.5" />
+              <g transform={`translate(${playerPhotoX}, 5)`}>
+                <SprintCarSvg
+                  bodyColor={state.livery?.primaryColor ?? '#fbf6ec'}
+                  accentColor={state.livery?.accentColor ?? '#e05328'}
+                  livery={state.livery}
+                  running={false}
+                />
+              </g>
+              <line x1="12" y1="53" x2="348" y2="53" stroke="#94a3b8" strokeWidth="1.5" />
+              <g transform={`translate(${rivalPhotoX}, 32)`}>
+                <SprintCarSvg
+                  bodyColor="#94a3b8"
+                  accentColor="#475569"
+                  running={false}
+                  isRival
+                />
+              </g>
+            </svg>
+
+            <div className="mono" style={{ fontSize: 12.5, color: 'var(--ink)' }}>
+              反應 <strong>{playerReaction.toFixed(3)}s</strong> + 車跑{' '}
+              <strong>{playerTrackTime.toFixed(3)}s</strong>
+              {jumpStart ? ' + 偷跑 0.250s' : ''} ={' '}
+              <strong>{playerTime.toFixed(3)}s</strong> vs 友校{' '}
+              <strong>{rivalTime.toFixed(3)}s</strong>（差距{' '}
+              <strong>
+                {won ? '-' : '+'}
+                {absFinishGap.toFixed(3)}s
+              </strong>
+              ）
+            </div>
+          </div>
+
           <div
             className="panel-muted"
             style={{

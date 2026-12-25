@@ -8,7 +8,7 @@ import {
   type Car3DHandle,
   type TurntableHandle,
 } from '../engine/car3dBuilder.ts';
-import type { EquippedParts } from '../types.ts';
+import type { CarTuning, EquippedParts, LiveryConfig } from '../types.ts';
 
 export type CameraPresetKey = 'threeQuarter' | 'side' | 'top' | 'rear' | 'auto';
 
@@ -43,6 +43,12 @@ export interface Car3DViewportProps {
   upgradeKey?: number;
   showAirflow: boolean;
   onToggleAirflow: () => void;
+  livery?: LiveryConfig;
+  tuning?: CarTuning;
+  sponsorDecals?: string[];
+  cfdHeatmap?: boolean;
+  onToggleCfdHeatmap?: () => void;
+  onSnapshotReady?: (capture: () => string | null) => void;
 }
 
 interface TweenState {
@@ -69,19 +75,33 @@ export function Car3DViewport({
   upgradeKey = 0,
   showAirflow,
   onToggleAirflow,
+  livery,
+  tuning,
+  sponsorDecals,
+  cfdHeatmap: controlledCfdHeatmap,
+  onToggleCfdHeatmap,
+  onSnapshotReady,
 }: Car3DViewportProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<Exclude<CameraPresetKey, 'auto'>>('threeQuarter');
   const [autoRotate, setAutoRotate] = useState<boolean>(() => !getPrefersReducedMotion());
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => getPrefersReducedMotion());
+  const [localCfdHeatmap, setLocalCfdHeatmap] = useState(false);
+
+  const cfdHeatmap = controlledCfdHeatmap ?? localCfdHeatmap;
+  const handleToggleCfd = onToggleCfdHeatmap ?? (() => setLocalCfdHeatmap((v) => !v));
 
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const carHandleRef = useRef<Car3DHandle | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const showAirflowRef = useRef(showAirflow);
   const reducedMotionRef = useRef(reducedMotion);
+  const onSnapshotReadyRef = useRef(onSnapshotReady);
+  onSnapshotReadyRef.current = onSnapshotReady;
+  const captureFnRef = useRef<() => string | null>(() => null);
   const upgradePulseRef = useRef(0);
   const tweenRef = useRef<TweenState>({
     active: false,
@@ -145,8 +165,10 @@ export function Car3DViewport({
       renderer = new THREE.WebGLRenderer({
         antialias: true,
         alpha: true,
+        preserveDrawingBuffer: true,
         powerPreference: 'high-performance',
       });
+      rendererRef.current = renderer;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.06;
@@ -224,10 +246,24 @@ export function Car3DViewport({
         carVersion,
         aero,
         flags,
+        livery,
+        tuning,
+        cfdHeatmap,
+        sponsorDecals,
       });
       initialCar.setAirflowVisible(showAirflowRef.current);
       scene.add(initialCar.group);
       carHandleRef.current = initialCar;
+
+      const captureSnapshot = () => {
+        if (disposed || !rendererRef.current || !sceneRef.current || !cameraRef.current) {
+          return null;
+        }
+        rendererRef.current.render(sceneRef.current, cameraRef.current);
+        return rendererRef.current.domElement.toDataURL('image/png');
+      };
+      captureFnRef.current = captureSnapshot;
+      onSnapshotReadyRef.current?.(captureSnapshot);
 
       // Damped OrbitControls
       controls = new OrbitControls(camera, renderer.domElement);
@@ -344,21 +380,36 @@ export function Car3DViewport({
         }
       }
       sceneRef.current = null;
+      rendererRef.current = null;
       cameraRef.current = null;
+      captureFnRef.current = () => null;
+      onSnapshotReadyRef.current?.(() => null);
       firstRebuildRef.current = true;
     };
     // Initial scene setup runs once per compact-mode mount; car geometry updates cleanly below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact]);
 
+  useEffect(() => {
+    onSnapshotReady?.(captureFnRef.current);
+  }, [onSnapshotReady]);
+
   const wingId = equippedParts?.wing ?? 'wing_t1';
   const sidepodId = equippedParts?.sidepod ?? 'sidepod_t1';
   const wheelsId = equippedParts?.wheels ?? 'wheels_t1';
   const coatingId = equippedParts?.coating ?? 'coating_t1';
   const isWorldSpec = flags.includes('world_v3_spec');
+  const liveryPrimary = livery?.primaryColor ?? '';
+  const liveryAccent = livery?.accentColor ?? '';
+  const liveryPattern = livery?.pattern ?? '';
+  const liveryNumber = livery?.racingNumber ?? '';
+  const noseLength = tuning?.noseLength ?? 0;
+  const wingAngle = tuning?.wingAngle ?? 0;
+  const ballastShift = tuning?.ballastShift ?? 0;
+  const sponsorDecalsKey = (sponsorDecals ?? []).slice(0, 2).join('|');
   const firstRebuildRef = useRef(true);
 
-  // Rebuild car geometry and PBR materials dynamically whenever any of the 12 parts, version, or aero changes
+  // Rebuild car geometry and PBR materials dynamically whenever parts, livery, tuning, CFD heatmap, or aero changes
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -378,6 +429,10 @@ export function Car3DViewport({
       carVersion,
       aero,
       flags: isWorldSpec ? ['world_v3_spec'] : [],
+      livery,
+      tuning,
+      cfdHeatmap,
+      sponsorDecals,
     });
     next.setAirflowVisible(showAirflowRef.current);
     scene.add(next.group);
@@ -388,7 +443,26 @@ export function Car3DViewport({
       scene.remove(prev.group);
       prev.dispose();
     }
-  }, [wingId, sidepodId, wheelsId, coatingId, carVersion, aero, isWorldSpec, upgradeKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    wingId,
+    sidepodId,
+    wheelsId,
+    coatingId,
+    carVersion,
+    aero,
+    isWorldSpec,
+    upgradeKey,
+    liveryPrimary,
+    liveryAccent,
+    liveryPattern,
+    liveryNumber,
+    noseLength,
+    wingAngle,
+    ballastShift,
+    cfdHeatmap,
+    sponsorDecalsKey,
+  ]);
 
   const startCameraTween = (pose: CameraPose) => {
     const cam = cameraRef.current;
@@ -473,14 +547,37 @@ export function Car3DViewport({
               })}
             </div>
 
-            <button
-              type="button"
-              className={`car-airflow-toggle ${showAirflow ? 'on' : ''}`}
-              onClick={onToggleAirflow}
-              aria-pressed={showAirflow}
+            <div
+              className="car3d-bottom-left-toggles"
+              style={{
+                position: 'absolute',
+                left: 0,
+                bottom: 0,
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 6,
+                pointerEvents: 'auto',
+              }}
             >
-              {showAirflow ? '氣流線：開' : '氣流線：關'}
-            </button>
+              <button
+                type="button"
+                className={`car-airflow-toggle ${showAirflow ? 'on' : ''}`}
+                style={{ position: 'static' }}
+                onClick={onToggleAirflow}
+                aria-pressed={showAirflow}
+              >
+                {showAirflow ? '氣流線：開' : '氣流線：關'}
+              </button>
+              <button
+                type="button"
+                className={`car-airflow-toggle car-cfd-toggle ${cfdHeatmap ? 'on' : ''}`}
+                style={{ position: 'static' }}
+                onClick={handleToggleCfd}
+                aria-pressed={cfdHeatmap}
+              >
+                {cfdHeatmap ? 'CFD 熱力圖：開' : 'CFD 熱力圖：關'}
+              </button>
+            </div>
           </div>
 
           <span className="car3d-drag-hint" aria-hidden="true">
